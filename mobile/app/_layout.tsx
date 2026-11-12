@@ -25,6 +25,7 @@ function Shell() {
       <Stack
         screenOptions={{
           headerShown: false,
+          animation: "fade",
           contentStyle: { backgroundColor: t.background },
         }}
       />
@@ -33,7 +34,7 @@ function Shell() {
 }
 
 export default function RootLayout() {
-  const [loaded, error] = useFonts({
+  const [loaded] = useFonts({
     PlusJakartaSans_400Regular,
     PlusJakartaSans_500Medium,
     PlusJakartaSans_600SemiBold,
@@ -44,11 +45,9 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
-    if (error) console.warn("Font loading failed:", error);
-    if (loaded || error) SplashScreen.hideAsync();
-  }, [loaded, error]);
-
-  if (!loaded && !error) return null;
+    if (loaded) SplashScreen.hideAsync();
+  }, [loaded]);
+  if (!loaded) return null;
 
   return (
     <ThemeProvider>

@@ -1,19 +1,113 @@
-import { useMemo, useState } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Animated,
+  Easing,
+  FlatList,
+  Pressable,
+  Text,
+  useWindowDimensions,
+  View,
+  ViewStyle,
+} from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import {
+  useFocusEffect,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fonts, type, useTheme } from "../../src/theme/brand";
+import { fonts, motion, type, useTheme } from "../../src/theme/brand";
 import { Card, SearchField } from "../../src/components/ui";
 import { areas, places } from "../../src/data/mock";
+
+const inOut = Easing.bezier(0.65, 0, 0.35, 1);
+
+// Fades up when it appears, fades out (drifting slightly up) when the page is left.
+// `index` staggers the exit so cards leave one after another.
+function Reveal({
+  delay = 0,
+  index = 0,
+  exit,
+  children,
+  style,
+}: {
+  delay?: number;
+  index?: number;
+  exit: Animated.Value;
+  children: ReactNode;
+  style?: ViewStyle;
+}) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(v, {
+      toValue: 1,
+      duration: motion.base,
+      delay,
+      easing: motion.ease,
+      useNativeDriver: true,
+    }).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const s = Math.min(index, 7) * 0.06;
+  const out = exit.interpolate({
+    inputRange: [s, s + 0.5],
+    outputRange: [0, 1],
+    extrapolate: "clamp",
+  });
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity: Animated.multiply(
+            v,
+            out.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+          ),
+          transform: [
+            {
+              translateY: v.interpolate({
+                inputRange: [0, 1],
+                outputRange: [24, 0],
+              }),
+            },
+            {
+              translateY: out.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, -16],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
 
 export default function AreaScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const t = useTheme();
   const router = useRouter();
+  const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const [q, setQ] = useState("");
+  const [runKey, setRunKey] = useState(0); // bumped on return, so the fade-up plays again
+  const [entered, setEntered] = useState(false); // after the intro, new cards (from filtering) appear without delay
+  const exit = useRef(new Animated.Value(0)).current;
+  const leaving = useRef(false);
+  const firstFocus = useRef(true);
   const area = areas.find((a) => a.id === id);
+  const cardW = (width - 48 - 12) / 2;
 
   const list = useMemo(
     () =>
@@ -25,12 +119,56 @@ export default function AreaScreen() {
     [id, q],
   );
 
+  const runExit = (then: () => void) => {
+    leaving.current = true;
+    Animated.timing(exit, {
+      toValue: 1,
+      duration: 550,
+      easing: inOut,
+      useNativeDriver: true,
+    }).start(() => then());
+  };
+
+  // Tapping a card: fade out, then open the place
+  const open = (placeId: string) => {
+    if (leaving.current) return;
+    runExit(() => router.push(`/place/${placeId}`));
+  };
+
+  // Any way of leaving this page (arrow, Android back, swipe) fades out first
+  useEffect(
+    () =>
+      navigation.addListener("beforeRemove", (e: any) => {
+        if (leaving.current) return;
+        e.preventDefault();
+        runExit(() => navigation.dispatch(e.data.action));
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [navigation],
+  );
+
+  // Coming back from a place: reset and replay the fade-up
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+      } else {
+        leaving.current = false;
+        exit.setValue(0);
+        setEntered(false);
+        setRunKey((k) => k + 1);
+      }
+      const timer = setTimeout(() => setEntered(true), 1500);
+      return () => clearTimeout(timer);
+    }, [exit]),
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
       <FlatList
         data={list}
         numColumns={2}
-        keyExtractor={(p) => p.id}
+        keyExtractor={(p) => `${runKey}-${p.id}`}
         keyboardShouldPersistTaps="handled"
         columnWrapperStyle={{ gap: 12 }}
         contentContainerStyle={{
@@ -40,26 +178,30 @@ export default function AreaScreen() {
           gap: 12,
         }}
         ListHeaderComponent={
-          <View style={{ marginBottom: 16, gap: 20 }}>
-            <Pressable
-              onPress={() =>
-                router.canGoBack() ? router.back() : router.replace("/")
-              }
-              style={{ flexDirection: "row", alignItems: "center", gap: 14 }}
-            >
-              <Feather name="arrow-left" size={28} color={t.text} />
-              <Text
-                style={{
-                  fontFamily: fonts.bold,
-                  fontSize: 40,
-                  letterSpacing: -1.6,
-                  color: t.text,
-                }}
+          <View key={runKey} style={{ marginBottom: 16, gap: 20 }}>
+            <Reveal exit={exit} delay={60}>
+              <Pressable
+                onPress={() =>
+                  router.canGoBack() ? router.back() : router.replace("/")
+                }
+                style={{ flexDirection: "row", alignItems: "center", gap: 14 }}
               >
-                {area?.name}
-              </Text>
-            </Pressable>
-            <SearchField value={q} onChangeText={setQ} />
+                <Feather name="arrow-left" size={28} color={t.text} />
+                <Text
+                  style={{
+                    fontFamily: fonts.bold,
+                    fontSize: 40,
+                    letterSpacing: -1.6,
+                    color: t.text,
+                  }}
+                >
+                  {area?.name}
+                </Text>
+              </Pressable>
+            </Reveal>
+            <Reveal exit={exit} delay={160}>
+              <SearchField value={q} onChangeText={setQ} />
+            </Reveal>
           </View>
         }
         ListEmptyComponent={
@@ -67,13 +209,20 @@ export default function AreaScreen() {
             No places match “{q}”. Try a different name.
           </Text>
         }
-        renderItem={({ item }) => (
-          <Card
-            style={{ flex: 1, aspectRatio: 1.29 }}
-            title={item.name}
-            image={item.images[0]}
-            onPress={() => router.push(`/place/${item.id}`)}
-          />
+        renderItem={({ item, index }) => (
+          <Reveal
+            index={index}
+            exit={exit}
+            delay={entered ? 0 : 260 + index * 70}
+            style={{ width: cardW }}
+          >
+            <Card
+              style={{ width: "100%", aspectRatio: 1.29 }}
+              title={item.name}
+              images={item.images.slice(0, 4)}
+              onPress={() => open(item.id)}
+            />
+          </Reveal>
         )}
       />
     </View>
