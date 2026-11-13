@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { Image, ImageSource } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, radius, type, useTheme } from "../src/theme/brand";
@@ -448,11 +448,28 @@ export default function Home() {
           top: insets.top + 16,
           right: 24,
           opacity: ctlOpacity,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 20,
         }}
       >
+        {/* Report to Dev: hidden in results mode, where the back arrow takes the left side */}
+        <Animated.View
+          pointerEvents={searching ? "none" : "auto"}
+          style={{ opacity: idleOnly }}
+        >
+          <Pressable
+            onPress={() => leave(() => router.push("/report"))}
+            hitSlop={12}
+            accessibilityLabel="Report to Dev"
+          >
+            <MaterialIcons name="support-agent" size={28} color={t.text} />
+          </Pressable>
+        </Animated.View>
         <Pressable
           onPress={() => leave(() => router.push("/settings"))}
           hitSlop={12}
+          accessibilityLabel="Settings"
         >
           <Feather name="settings" size={26} color={t.text} />
         </Pressable>
