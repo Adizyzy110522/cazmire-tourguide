@@ -1,6 +1,7 @@
 import { ReactElement, ReactNode, useEffect, useRef, useState } from "react";
 import {
   Animated,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -10,7 +11,7 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -21,7 +22,12 @@ import {
   type,
   useTheme,
 } from "../../src/theme/brand";
-import { getPlace } from "../../src/data/mock";
+import { getPlace, type Place } from "../../src/data/mock";
+import {
+  amenityCatalog,
+  typeIcon,
+  type IconName,
+} from "../../src/data/catalog";
 
 // ---- Layout knobs (shares of screen height) ----
 const LOCK_HEIGHT = 0.6; // the photo stays locked over the top 60%
@@ -165,6 +171,416 @@ function Bento({
   return <View style={{ gap: GAP }}>{rows}</View>;
 }
 
+const openUrl = (url: string) => Linking.openURL(url).catch(() => {});
+
+// Icon + label on top, the value below
+function Section({
+  icon,
+  label,
+  children,
+}: {
+  icon: IconName;
+  label: string;
+  children: ReactNode;
+}) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        paddingVertical: 20,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderBottomColor: t.hairline,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <MaterialCommunityIcons
+          name={icon}
+          size={20}
+          color={t.accentOnSurface}
+        />
+        <Text style={[type.label, { color: t.textTertiary }]}>{label}</Text>
+      </View>
+      <View style={{ marginTop: 12 }}>{children}</View>
+    </View>
+  );
+}
+
+// Carmine-dash list
+function Bullets({ items }: { items: string[] }) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: 10 }}>
+      {items.map((text) => (
+        <View
+          key={text}
+          style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
+        >
+          <View
+            style={{
+              width: 14,
+              height: 1,
+              backgroundColor: t.accent,
+              marginTop: 11,
+            }}
+          />
+          <Text style={[type.body, { flex: 1, color: t.text }]}>{text}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+// Tappable row with a filled icon square (phone numbers, Facebook)
+function LinkRow({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 14,
+        padding: 8,
+        borderWidth: 1,
+        borderColor: pressed ? t.accent : t.border,
+        borderRadius: radius.md,
+      })}
+    >
+      <View
+        style={{
+          width: 40,
+          height: 40,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: t.accent,
+          borderRadius: radius.sm,
+        }}
+      >
+        <MaterialCommunityIcons name={icon} size={20} color={t.onAccent} />
+      </View>
+      <Text style={[type.body, { flex: 1, color: t.text }]}>{label}</Text>
+      <Feather
+        name="arrow-up-right"
+        size={18}
+        color={t.textTertiary}
+        style={{ marginRight: 8 }}
+      />
+    </Pressable>
+  );
+}
+
+const WEEK = [
+  ["Mon", 1],
+  ["Tue", 2],
+  ["Wed", 3],
+  ["Thu", 4],
+  ["Fri", 5],
+  ["Sat", 6],
+  ["Sun", 0],
+] as const;
+
+// The ten detail sections, in order
+function DetailsList({
+  place,
+  width,
+  baseDelay,
+}: {
+  place: Place;
+  width: number;
+  baseDelay: number;
+}) {
+  const t = useTheme();
+  const { location: loc, contact } = place;
+  const tile = (width - 3 * 8) / 4;
+
+  const sections: {
+    key: string;
+    icon: IconName;
+    label: string;
+    body: ReactNode;
+  }[] = [
+    {
+      key: "type",
+      icon: typeIcon(place.category),
+      label: "Type",
+      body: (
+        <Text
+          style={{ fontFamily: fonts.semibold, fontSize: 16, color: t.text }}
+        >
+          {place.category}
+        </Text>
+      ),
+    },
+    {
+      key: "location",
+      icon: "map-marker-outline",
+      label: "Location",
+      body: (
+        <View>
+          <Text style={[type.body, { color: t.text }]}>{loc.address}</Text>
+          <Text
+            style={[type.bodySmall, { color: t.textSecondary, marginTop: 6 }]}
+          >
+            {loc.landmark}
+          </Text>
+          <Pressable
+            onPress={() =>
+              openUrl(
+                `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}`,
+              )
+            }
+            hitSlop={8}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              marginTop: 12,
+            }}
+          >
+            <Text
+              style={[
+                type.bodySmall,
+                { fontFamily: fonts.semibold, color: t.accentOnSurface },
+              ]}
+            >
+              {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}
+            </Text>
+            <Feather
+              name="arrow-up-right"
+              size={16}
+              color={t.accentOnSurface}
+            />
+          </Pressable>
+        </View>
+      ),
+    },
+    {
+      key: "hours",
+      icon: "clock-outline",
+      label: "Hours",
+      body: (
+        <View style={{ gap: 8 }}>
+          {place.hours.map((h) => (
+            <View
+              key={h.label}
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                gap: 16,
+              }}
+            >
+              <Text style={[type.body, { color: t.textSecondary }]}>
+                {h.label}
+              </Text>
+              <Text
+                style={[
+                  type.body,
+                  { color: t.text, fontFamily: fonts.semibold },
+                ]}
+              >
+                {h.time}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ),
+    },
+    {
+      key: "availability",
+      icon: "calendar-month-outline",
+      label: "Availability",
+      body: (
+        <View>
+          <View style={{ flexDirection: "row", gap: 6 }}>
+            {WEEK.map(([name, day]) => {
+              const isOpen = place.openDays.includes(day);
+              return (
+                <View
+                  key={name}
+                  style={{
+                    flex: 1,
+                    height: 38,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: radius.sm,
+                    backgroundColor: isOpen ? t.accent : "transparent",
+                    borderWidth: isOpen ? 0 : 1,
+                    borderColor: t.border,
+                  }}
+                >
+                  <Text
+                    style={[
+                      type.label,
+                      {
+                        fontSize: 9,
+                        letterSpacing: 1,
+                        color: isOpen ? t.onAccent : t.textDecor,
+                      },
+                    ]}
+                  >
+                    {name}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+          {place.availabilityNote ? (
+            <Text
+              style={[
+                type.bodySmall,
+                { color: t.textSecondary, marginTop: 10 },
+              ]}
+            >
+              {place.availabilityNote}
+            </Text>
+          ) : null}
+        </View>
+      ),
+    },
+    {
+      key: "amenities",
+      icon: "star-outline",
+      label: "Amenities",
+      body: (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {place.amenities.map((key) => {
+            const a = amenityCatalog[key];
+            return (
+              <View
+                key={key}
+                style={{
+                  width: tile,
+                  alignItems: "center",
+                  gap: 8,
+                  paddingVertical: 14,
+                  paddingHorizontal: 4,
+                  borderWidth: 1,
+                  borderColor: t.border,
+                  borderRadius: radius.md,
+                }}
+              >
+                <MaterialCommunityIcons
+                  name={a.icon}
+                  size={24}
+                  color={t.text}
+                />
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    fontFamily: fonts.medium,
+                    fontSize: 10.5,
+                    lineHeight: 14,
+                    letterSpacing: 0.3,
+                    textAlign: "center",
+                    color: t.textSecondary,
+                  }}
+                >
+                  {a.label}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      ),
+    },
+    {
+      key: "facilities",
+      icon: "home-outline",
+      label: "Facilities",
+      body: <Bullets items={place.facilities} />,
+    },
+    {
+      key: "fees",
+      icon: "currency-php",
+      label: "Fees",
+      body: (
+        <View style={{ gap: 8 }}>
+          {place.fees.map((f) => (
+            <View
+              key={f.label}
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                gap: 16,
+              }}
+            >
+              <Text style={[type.body, { color: t.textSecondary }]}>
+                {f.label}
+              </Text>
+              <Text
+                style={[
+                  type.body,
+                  { color: t.text, fontFamily: fonts.semibold },
+                ]}
+              >
+                {f.amount}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ),
+    },
+    {
+      key: "policies",
+      icon: "file-document-outline",
+      label: "Policies",
+      body: <Bullets items={place.policies} />,
+    },
+    {
+      key: "contact",
+      icon: "phone-outline",
+      label: "Contact",
+      body: (
+        <View style={{ gap: 8 }}>
+          {contact.phones.map((n) => (
+            <LinkRow
+              key={n}
+              icon="phone-outline"
+              label={n}
+              onPress={() => openUrl(`tel:${n.replace(/\s/g, "")}`)}
+            />
+          ))}
+          {contact.facebook ? (
+            <LinkRow
+              icon="facebook"
+              label="Facebook page"
+              onPress={() => openUrl(contact.facebook!)}
+            />
+          ) : null}
+        </View>
+      ),
+    },
+    {
+      key: "verified",
+      icon: "check-decagram-outline",
+      label: "Last verified",
+      body: (
+        <Text style={[type.body, { color: t.text }]}>{place.verified}</Text>
+      ),
+    },
+  ];
+
+  return (
+    <View>
+      {sections.map((sec, idx) => (
+        <Reveal key={sec.key} delay={baseDelay + idx * 70}>
+          <Section icon={sec.icon} label={sec.label}>
+            {sec.body}
+          </Section>
+        </Reveal>
+      ))}
+    </View>
+  );
+}
+
 export default function PlaceScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const place = getPlace(id);
@@ -235,16 +651,6 @@ export default function PlaceScreen() {
       useNativeDriver: true,
     }).start();
   };
-
-  const details: [string, string][] = [
-    ["Type", place.category],
-    ["Hours", place.hours],
-    ["Closed", place.closedDays],
-    ["Fees", place.fee],
-    ["Contact", place.contact],
-    ["Policies", place.policies],
-    ["Last verified", place.verified],
-  ];
 
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
@@ -386,33 +792,7 @@ export default function PlaceScreen() {
                 baseDelay={baseDelay}
               />
             ) : (
-              <View>
-                {details.map(([label, value], idx) => (
-                  <Reveal key={label} delay={baseDelay + idx * 70}>
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        gap: 16,
-                        paddingVertical: 16,
-                        borderBottomWidth: StyleSheet.hairlineWidth,
-                        borderBottomColor: t.hairline,
-                      }}
-                    >
-                      <Text
-                        style={[
-                          type.label,
-                          { width: 104, paddingTop: 3, color: t.textTertiary },
-                        ]}
-                      >
-                        {label}
-                      </Text>
-                      <Text style={[type.body, { flex: 1, color: t.text }]}>
-                        {value}
-                      </Text>
-                    </View>
-                  </Reveal>
-                ))}
-              </View>
+              <DetailsList place={place} width={inner} baseDelay={baseDelay} />
             )}
           </View>
         </View>
