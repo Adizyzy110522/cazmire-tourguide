@@ -21,7 +21,13 @@ import { Card, SearchField } from "../src/components/ui";
 import { areas, places } from "../src/data/mock";
 
 // Later these come from the admin panel. Add as many as you like.
-const phrases = ["Asa ta ron bai?", "WGT Migo?"];
+const phrases = [
+  "Asa ta ron?",
+  "WGT Migo?",
+  "Arat na!",
+  "Uban ko bi?",
+  "Laag ta bai!",
+];
 const pickOther = (cur: string) => {
   const o = phrases.filter((p) => p !== cur);
   return o[Math.floor(Math.random() * o.length)];
@@ -59,6 +65,7 @@ export default function Home() {
   const appear = useVal(1); // plain fade-in used when coming back to Home
   const exit = useVal(0); // out animation, 0 → 1
   const open = useVal(0); // areas panel
+  const liftV = useVal(0); // lifts the greeting + search bar while the areas panel is open
   const fade = useVal(1); // phrase swap fade
   const top = useVal(0); // 0 = greeting + search at rest, 1 = moved up to the top (results mode)
   const res = useVal(0); // results fade in
@@ -100,6 +107,7 @@ export default function Home() {
         setIsOpen(false);
         setSearching(false);
         open.setValue(0);
+        liftV.setValue(0);
         top.setValue(0);
         res.setValue(0);
       }
@@ -203,6 +211,7 @@ export default function Home() {
       appear,
       exit,
       open,
+      liftV,
       fade,
       top,
       res,
@@ -223,7 +232,7 @@ export default function Home() {
     }).start(() => go());
   };
 
-  // Enter on the search bar: greeting + bar move to the top, then the results fade in below
+  // Enter on the search bar: greeting + bar glide up to the top, then the results fade in below
   const submit = () => {
     const term = q.trim();
     if (!term) return;
@@ -240,6 +249,14 @@ export default function Home() {
           easing: inOut,
           useNativeDriver: true,
         }),
+        // same speed as the move to the top, so the bar glides straight up and never dips
+        Animated.timing(liftV, {
+          toValue: 0,
+          duration: 750,
+          easing: inOut,
+          useNativeDriver: true,
+        }),
+        // the area cards close and fade down
         Animated.timing(open, {
           toValue: 0,
           duration: 650,
@@ -257,12 +274,21 @@ export default function Home() {
   };
 
   const toggle = () => {
-    Animated.timing(open, {
-      toValue: isOpen ? 0 : 1,
-      duration: 650,
-      easing: motion.ease,
-      useNativeDriver: true,
-    }).start();
+    const to = isOpen ? 0 : 1;
+    Animated.parallel([
+      Animated.timing(open, {
+        toValue: to,
+        duration: 650,
+        easing: motion.ease,
+        useNativeDriver: true,
+      }),
+      Animated.timing(liftV, {
+        toValue: to,
+        duration: 650,
+        easing: motion.ease,
+        useNativeDriver: true,
+      }),
+    ]).start();
     setIsOpen(!isOpen);
   };
 
@@ -288,7 +314,7 @@ export default function Home() {
     inputRange: [0, 1],
     outputRange: [0, -28],
   });
-  const lift = open.interpolate({
+  const lift = liftV.interpolate({
     inputRange: [0, 1],
     outputRange: [0, -height * 0.23],
   });
