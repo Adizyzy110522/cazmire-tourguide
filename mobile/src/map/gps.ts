@@ -35,15 +35,22 @@ export function gpsQuality(
   return "good";
 }
 
+/**
+ * HUD status. "Failed" means no usable position: denied, nothing after 30 s,
+ * or fixes stopped arriving. A fresh but inaccurate fix (common indoors) is
+ * "unstable" — the dot is still shown, with a red glow.
+ */
 export function gpsStatus(opts: {
   quality: GpsQuality;
   denied: boolean;
   activeSince: number;
   now: number;
+  lastFixAt: number | null;
 }): GpsStatus {
-  const { quality, denied, activeSince, now } = opts;
-  if (denied || quality === "low") return "failed";
+  const { quality, denied, activeSince, now, lastFixAt } = opts;
+  if (denied) return "failed";
   if (quality === "none") return now - activeSince > SEARCH_TIMEOUT_MS ? "failed" : "searching";
+  if (lastFixAt !== null && now - lastFixAt > STALE_MS) return "failed";
   return quality === "good" ? "located" : "unstable";
 }
 

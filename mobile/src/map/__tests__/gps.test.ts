@@ -12,16 +12,18 @@ test("fix without accuracy is judged by age only", () =>
   expect(gpsQuality(null, T - 1000, T)).toBe("unstable"));
 
 test("searching within 30 s", () =>
-  expect(gpsStatus({ quality: "none", denied: false, activeSince: T - 10000, now: T })).toBe("searching"));
+  expect(gpsStatus({ quality: "none", denied: false, activeSince: T - 10000, now: T, lastFixAt: null })).toBe("searching"));
 test("failed after 30 s without fix", () =>
-  expect(gpsStatus({ quality: "none", denied: false, activeSince: T - 31000, now: T })).toBe("failed"));
+  expect(gpsStatus({ quality: "none", denied: false, activeSince: T - 31000, now: T, lastFixAt: null })).toBe("failed"));
 test("failed when denied", () =>
-  expect(gpsStatus({ quality: "good", denied: true, activeSince: T, now: T })).toBe("failed"));
-test("failed when low", () =>
-  expect(gpsStatus({ quality: "low", denied: false, activeSince: T, now: T })).toBe("failed"));
+  expect(gpsStatus({ quality: "good", denied: true, activeSince: T, now: T, lastFixAt: T - 1000 })).toBe("failed"));
+test("low accuracy but still getting fixes reads UNSTABLE, not failed", () =>
+  expect(gpsStatus({ quality: "low", denied: false, activeSince: T - 60000, now: T, lastFixAt: T - 1000 })).toBe("unstable"));
+test("no fix for over 15 s reads FAILED", () =>
+  expect(gpsStatus({ quality: "low", denied: false, activeSince: T - 60000, now: T, lastFixAt: T - 16000 })).toBe("failed"));
 test("located / unstable map through", () => {
-  expect(gpsStatus({ quality: "good", denied: false, activeSince: T, now: T })).toBe("located");
-  expect(gpsStatus({ quality: "unstable", denied: false, activeSince: T, now: T })).toBe("unstable");
+  expect(gpsStatus({ quality: "good", denied: false, activeSince: T, now: T, lastFixAt: T - 1000 })).toBe("located");
+  expect(gpsStatus({ quality: "unstable", denied: false, activeSince: T, now: T, lastFixAt: T - 1000 })).toBe("unstable");
 });
 
 test("status copy", () =>

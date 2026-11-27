@@ -105,6 +105,7 @@ export function PlaceMapModal({
     denied: loc.status === "denied",
     activeSince: activeSince.current,
     now,
+    lastFixAt: loc.lastFixAt,
   });
 
   // Load the bundled map file; reset per-open state when closed.
