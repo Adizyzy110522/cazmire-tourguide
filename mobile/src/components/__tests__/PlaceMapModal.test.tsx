@@ -204,3 +204,21 @@ test("card says straight line when no road is nearby", async () => {
   await flush();
   expect(screen.getByText("4.9 km · No road nearby · straight line")).toBeTruthy();
 });
+
+test("tap skips the intro and leaves the HUD", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  await fireEvent.press(screen.getByTestId("intro-scan"));
+  expect(screen.queryByTestId("intro-scan")).toBeNull();
+  expect(screen.getByTestId("map-hud")).toBeTruthy();
+});
+
+test("neon road layer is on during the intro", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  const neon = mockLayers.filter((l) => l.id === "roads-neon").at(-1);
+  expect(neon?.paint?.["line-opacity"]).toBe(1);
+  await fireEvent.press(screen.getByTestId("intro-scan"));
+  const after = mockLayers.filter((l) => l.id === "roads-neon").at(-1);
+  expect(after?.paint?.["line-opacity"]).toBe(0);
+});

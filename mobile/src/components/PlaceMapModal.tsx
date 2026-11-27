@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Linking, Modal, Pressable, Text, View } from "react-native";
+import { Animated, Linking, Modal, Pressable, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNetworkState } from "expo-network";
@@ -36,6 +36,9 @@ import { InfoCard } from "./map/InfoCard";
 import { PulsingPin } from "./map/PulsingPin";
 import { UserLayers } from "./map/UserLayers";
 import { useNow } from "./map/useNow";
+import { useIntro } from "./map/useIntro";
+import { IntroScan } from "./map/IntroScan";
+import { INTRO } from "../map/intro";
 
 const NOTICE_MS = 3000;
 const SATELLITE_OFFLINE = "Satellite needs internet";
@@ -80,6 +83,8 @@ export function PlaceMapModal({
   const loc = useUserLocation(visible);
   const { heading, accuracy: headingAccuracy } = useHeading(visible);
   const now = useNow(visible);
+  const intro = useIntro(visible);
+  const routeShown = intro.phase === "hud" || intro.phase === "done";
   const cam = useRef<CameraRef>(null);
   const fitted = useRef(false);
   const activeSince = useRef(Date.now());
@@ -173,6 +178,9 @@ export function PlaceMapModal({
   const cardLine = describeTrip(loc.status === "denied", loc.position, target, route);
 
   const hudSurface = { backgroundColor: t.surface + "EB", borderWidth: 1, borderColor: t.border };
+  // Staggered HUD entrance: each element animates over its own slice of the intro's HUD phase.
+  const hudIn = (start: number, end: number, from = 0, to = 1) =>
+    intro.hud.interpolate({ inputRange: [start, end], outputRange: [from, to], extrapolate: "clamp" });
 
   return (
     <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={onClose}>
@@ -186,6 +194,33 @@ export function PlaceMapModal({
             compass={false}
             onDidFinishLoadingStyle={() => setMapReady(true)}
           >
+            {/* Intro: roads and coastlines light up neon while the scan passes */}
+            <Layer
+              id="roads-neon"
+              type="line"
+              source="osm"
+              source-layer="roads"
+              layout={{ "line-cap": "round", "line-join": "round" }}
+              paint={{
+                "line-color": palette.carmineLight,
+                "line-width": 3,
+                "line-blur": 2,
+                "line-opacity": intro.neonOn ? 1 : 0,
+                "line-opacity-transition": { duration: INTRO.neonFadeMs, delay: 0 },
+              }}
+            />
+            <Layer
+              id="water-neon"
+              type="line"
+              source="osm"
+              source-layer="water"
+              paint={{
+                "line-color": palette.carmineLight,
+                "line-width": 1.5,
+                "line-opacity": intro.neonOn ? 0.6 : 0,
+                "line-opacity-transition": { duration: INTRO.neonFadeMs, delay: 0 },
+              }}
+            />
             <Camera
               ref={cam}
               initialViewState={{ center: target, zoom: 15 }}
@@ -211,14 +246,20 @@ export function PlaceMapModal({
                     "line-color": palette.carmine,
                     "line-width": 10,
                     "line-blur": 6,
-                    "line-opacity": 0.45,
+                    "line-opacity": routeShown ? 0.45 : 0,
+                    "line-opacity-transition": { duration: 600, delay: 0 },
                   }}
                 />
                 <Layer
                   id="route-core"
                   type="line"
                   layout={{ "line-cap": "round", "line-join": "round" }}
-                  paint={{ "line-color": palette.carmine, "line-width": 4 }}
+                  paint={{
+                    "line-color": palette.carmine,
+                    "line-width": 4,
+                    "line-opacity": routeShown ? 1 : 0,
+                    "line-opacity-transition": { duration: 600, delay: 0 },
+                  }}
                 />
               </GeoJSONSource>
             )}
@@ -242,7 +283,7 @@ export function PlaceMapModal({
         {/* HUD overlay */}
         <View pointerEvents="box-none" testID="map-hud" style={{ position: "absolute", inset: 0 }}>
           {/* Top row: close · GPS status · Map/Satellite */}
-          <View
+          <Animated.View
             pointerEvents="box-none"
             style={{
               position: "absolute",
@@ -252,6 +293,8 @@ export function PlaceMapModal({
               flexDirection: "row",
               alignItems: "center",
               gap: 8,
+              opacity: hudIn(0, 0.6),
+              transform: [{ translateY: hudIn(0, 0.6, -12, 0) }],
             }}
           >
             <Pressable
@@ -300,17 +343,32 @@ export function PlaceMapModal({
                 );
               })}
             </View>
-          </View>
+          </Animated.View>
 
           {/* Compass under the toggle */}
-          <View style={{ position: "absolute", top: insets.top + 64, right: 16 }}>
+          <Animated.View
+            style={{
+              position: "absolute",
+              top: insets.top + 64,
+              right: 16,
+              opacity: hudIn(0.2, 0.8),
+              transform: [{ scale: hudIn(0.2, 0.8, 0.8, 1) }],
+            }}
+          >
             <Compass heading={heading} accuracy={headingAccuracy} />
-          </View>
+          </Animated.View>
 
           {/* Bottom: notice, attribution, floating card + recenter */}
-          <View
+          <Animated.View
             pointerEvents="box-none"
-            style={{ position: "absolute", left: 16, right: 16, bottom: insets.bottom + 16 }}
+            style={{
+              position: "absolute",
+              left: 16,
+              right: 16,
+              bottom: insets.bottom + 16,
+              opacity: hudIn(0.4, 1),
+              transform: [{ translateY: hudIn(0.4, 1, 16, 0) }],
+            }}
           >
             {notice && (
               <View
@@ -375,8 +433,10 @@ export function PlaceMapModal({
                 <Feather name="crosshair" size={20} color={t.accentOnSurface} />
               </Pressable>
             </View>
-          </View>
+          </Animated.View>
         </View>
+
+        {intro.phase !== "done" && <IntroScan progress={intro.progress} onSkip={intro.skip} />}
       </View>
     </Modal>
   );
