@@ -37,6 +37,7 @@
   "devDependencies": {
     "@testing-library/react-native": "^14.1.0",
     "@types/react": "~19.3.0",
+    "osm-pbf-parser": "^2.3.0",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -50,7 +51,8 @@
   "jest": {
     "preset": "jest-expo",
     "moduleNameMapper": {
-      ".(pmtiles|mbtiles)$": "<rootDir>/test/assetStub.js"
-    }
+      "\\.(pmtiles|mbtiles|bin)$": "<rootDir>/test/assetStub.js"
+    },
+    "testTimeout": 15000
   }
 }

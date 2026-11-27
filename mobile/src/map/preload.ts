@@ -1,9 +1,14 @@
 import { OfflineManager } from "@maplibre/maplibre-react-native";
 import { getOfflineTilesUrl } from "./tiles";
+import { loadRoadGraph } from "./graph/load";
+import { setRoadGraph } from "./route";
 
-/** Start copying the offline map file before the map opens (call on the place page). */
+/** Start loading the offline map and road graph before the map opens (call on the place page). */
 export function preloadMapData(): void {
   getOfflineTilesUrl().catch(() => {}); // the modal retries and shows any error
+  loadRoadGraph()
+    .then(setRoadGraph)
+    .catch(() => {}); // without it, routes fall back to a straight line
 }
 
 const AMBIENT_CACHE_BYTES = 100 * 1024 * 1024;

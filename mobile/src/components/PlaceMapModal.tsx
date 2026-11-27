@@ -13,8 +13,16 @@ import {
   type LngLatBounds,
 } from "@maplibre/maplibre-react-native";
 import { fonts, palette, radius, type, useTheme, useThemeMode } from "../theme/brand";
-import { describeLeg, distanceMeters, HERE_RADIUS_M, type LngLat } from "../map/geo";
-import { getRoute } from "../map/route";
+import {
+  bearingDegrees,
+  compassPoint,
+  distanceMeters,
+  formatDistance,
+  HERE_RADIUS_M,
+  type LngLat,
+} from "../map/geo";
+import { useRoute } from "../map/useRoute";
+import type { Route } from "../map/route";
 import { buildMapStyle, ESRI_ATTRIBUTION, OSM_ATTRIBUTION, type MapMode } from "../map/style";
 import { getOfflineTilesUrl } from "../map/tiles";
 import { useUserLocation } from "../map/useUserLocation";
@@ -31,6 +39,23 @@ import { useNow } from "./map/useNow";
 
 const NOTICE_MS = 3000;
 const SATELLITE_OFFLINE = "Satellite needs internet";
+
+/** Card line: road distance + general direction, or why there's none. */
+function describeTrip(
+  denied: boolean,
+  position: LngLat | null,
+  target: LngLat,
+  route: (Route & { byRoad: boolean }) | null,
+): string {
+  if (denied) return "Turn on location to see how far you are";
+  if (!position) return "Finding your location…";
+  if (distanceMeters(position, target) < HERE_RADIUS_M) return "You're here";
+  if (!route) return "Finding your location…";
+  const dist = formatDistance(route.distanceM);
+  if (!route.byRoad) return `${dist} · No road nearby · straight line`;
+  const p = compassPoint(bearingDegrees(position, target));
+  return `${dist} by road · ${p.name} ${p.arrow}`;
+}
 
 const boundsOf = (a: LngLat, b: LngLat): LngLatBounds => [
   Math.min(a[0], b[0]),
@@ -144,14 +169,8 @@ export function PlaceMapModal({
     [t, isDark, shownMode, tilesUrl],
   );
 
-  const route = loc.position ? getRoute(loc.position, target) : null;
-  const leg = loc.position ? describeLeg(loc.position, target) : null;
-  const cardLine =
-    loc.status === "denied"
-      ? "Turn on location to see how far you are"
-      : leg
-        ? [leg.distanceText, leg.directionText].filter(Boolean).join(" · ")
-        : "Finding your location…";
+  const route = useRoute(loc.position, target);
+  const cardLine = describeTrip(loc.status === "denied", loc.position, target, route);
 
   const hudSurface = { backgroundColor: t.surface + "EB", borderWidth: 1, borderColor: t.border };
 

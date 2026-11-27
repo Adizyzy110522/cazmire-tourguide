@@ -38,6 +38,11 @@ jest.mock("../../map/tiles", () => ({
 jest.mock("../../map/preload", () => ({ configureMapCache: jest.fn() }));
 let mockHeading: { heading: number | null; accuracy: number | null } = { heading: null, accuracy: null };
 jest.mock("../../map/useHeading", () => ({ useHeading: () => mockHeading }));
+let mockRoute: { coordinates: [number, number][]; distanceM: number; byRoad: boolean } | null = null;
+jest.mock("../../map/useRoute", () => ({
+  useRoute: (from: [number, number] | null, to: [number, number]) =>
+    mockRoute ?? (from ? { coordinates: [from, to], distanceM: 1000, byRoad: false } : null),
+}));
 jest.mock("expo-network", () => ({
   useNetworkState: () => ({ isConnected: true, isInternetReachable: true }),
 }));
@@ -64,6 +69,7 @@ beforeEach(() => {
   mockCameraProps = {};
   mockLayers = [];
   mockHeading = { heading: null, accuracy: null };
+  mockRoute = null;
   mockLoc = { status: "locating", position: null, accuracyM: null, lastFixAt: null, canAskAgain: true, retry: jest.fn() };
 });
 
@@ -181,4 +187,20 @@ test("heading arrow rotates with the heading", async () => {
   await flush();
   const arrow = mockLayers.filter((l) => l.id === "user-heading").at(-1);
   expect(arrow?.layout?.["icon-rotate"]).toBe(90);
+});
+
+test("card shows the road distance when routed by road", async () => {
+  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
+  mockRoute = { coordinates: [[124.75, 10.37], [124.77, 10.36], [124.79, 10.35]], distanceM: 3100, byRoad: true };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(screen.getByText(/^3.1 km by road · southeast ↘$/)).toBeTruthy();
+});
+
+test("card says straight line when no road is nearby", async () => {
+  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
+  mockRoute = { coordinates: [[124.75, 10.37], [124.79, 10.35]], distanceM: 4900, byRoad: false };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(screen.getByText("4.9 km · No road nearby · straight line")).toBeTruthy();
 });
