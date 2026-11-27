@@ -47,3 +47,17 @@ test("attribution constants match required copy", () => {
     "Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
   ]);
 });
+
+test("satellite keeps offline vector layers under the imagery", () => {
+  const s = buildMapStyle({ theme: lightTheme, isDark: false, mode: "satellite", tilesUrl: "pmtiles://x" });
+  const ids = s.layers.map((l) => l.id);
+  expect(ids.indexOf("water")).toBeGreaterThan(-1);
+  expect(ids.indexOf("water")).toBeLessThan(ids.indexOf("satellite"));
+});
+
+test("satellite raster fades fast and uses 512 tiles", () => {
+  const s = buildMapStyle({ theme: lightTheme, isDark: false, mode: "satellite", tilesUrl: "pmtiles://x" });
+  expect(s.sources.esri).toMatchObject({ tileSize: 512 });
+  const r = s.layers.find((l) => l.id === "satellite");
+  expect(r?.type === "raster" && r.paint?.["raster-fade-duration"]).toBe(100);
+});

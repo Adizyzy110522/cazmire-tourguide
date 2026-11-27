@@ -17,5 +17,8 @@ export function getOfflineTilesUrl(): Promise<string> {
     if (!asset.localUri) throw new Error("Offline map file could not be loaded");
     return `${TILE_FORMAT}://${asset.localUri}`;
   })();
+  urlPromise.catch(() => {
+    urlPromise = null; // let the next call try again
+  });
   return urlPromise;
 }

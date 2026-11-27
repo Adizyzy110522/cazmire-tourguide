@@ -54,22 +54,36 @@ export function buildMapStyle(opts: {
     { id: "background", type: "background", paint: { "background-color": theme.background } },
   ];
 
+  // The offline map is always drawn; in satellite mode the imagery covers it,
+  // so the screen is never empty while satellite tiles stream in.
+  layers.push(
+    { id: "earth", type: "fill", ...v, "source-layer": "earth", paint: { "fill-color": theme.background } },
+    {
+      id: "parks",
+      type: "fill",
+      ...v,
+      "source-layer": "landuse",
+      filter: ["in", ["get", "kind"], ["literal", ["park", "forest", "wood", "nature_reserve", "grass", "farmland"]]],
+      paint: { "fill-color": c.park },
+    },
+    { id: "water", type: "fill", ...v, "source-layer": "water", paint: { "fill-color": c.water } },
+  );
   if (satellite) {
-    layers.push({ id: "satellite", type: "raster", source: "esri" });
+    layers.push({
+      id: "satellite",
+      type: "raster",
+      source: "esri",
+      paint: { "raster-fade-duration": 100 },
+    });
   } else {
-    layers.push(
-      { id: "earth", type: "fill", ...v, "source-layer": "earth", paint: { "fill-color": theme.background } },
-      {
-        id: "parks",
-        type: "fill",
-        ...v,
-        "source-layer": "landuse",
-        filter: ["in", ["get", "kind"], ["literal", ["park", "forest", "wood", "nature_reserve", "grass", "farmland"]]],
-        paint: { "fill-color": c.park },
-      },
-      { id: "water", type: "fill", ...v, "source-layer": "water", paint: { "fill-color": c.water } },
-      { id: "buildings", type: "fill", ...v, "source-layer": "buildings", minzoom: 14, paint: { "fill-color": c.building } },
-    );
+    layers.push({
+      id: "buildings",
+      type: "fill",
+      ...v,
+      "source-layer": "buildings",
+      minzoom: 14,
+      paint: { "fill-color": c.building },
+    });
   }
 
   layers.push(
@@ -103,7 +117,9 @@ export function buildMapStyle(opts: {
             esri: {
               type: "raster" as const,
               tiles: [ESRI_TILE_URL],
-              tileSize: 256,
+              // Esri serves 256px tiles; declaring 512 makes MapLibre fetch one
+              // zoom level lower (~4x fewer downloads), slightly softer imagery.
+              tileSize: 512,
               maxzoom: 19,
               attribution: ESRI_ATTRIBUTION.join(" · "),
             },

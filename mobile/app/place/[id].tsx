@@ -24,6 +24,7 @@ import {
 } from "../../src/theme/brand";
 import { getPlace, type Place } from "../../src/data/mock";
 import { PlaceMapModal } from "../../src/components/PlaceMapModal";
+import { preloadMapData } from "../../src/map/preload";
 import {
   amenityCatalog,
   typeIcon,
@@ -594,6 +595,9 @@ export default function PlaceScreen() {
   const indicator = useRef(new Animated.Value(0)).current;
   const intro = useRef(new Animated.Value(0)).current;
   const scrollY = useRef(new Animated.Value(0)).current;
+
+  // Get the offline map ready before the user taps the location.
+  useEffect(() => preloadMapData(), []);
 
   useEffect(() => {
     Animated.timing(intro, {
