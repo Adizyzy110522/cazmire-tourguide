@@ -111,3 +111,16 @@ test("canAskAgain defaults to true", async () => {
   await waitFor(() => expect(L.watchPositionAsync).toHaveBeenCalled());
   expect(result.current.canAskAgain).toBe(true);
 });
+
+test("ready sets lastFixAt from the fix timestamp", async () => {
+  const { result } = await renderHook(() => useUserLocation(true));
+  await waitFor(() => expect(L.watchPositionAsync).toHaveBeenCalled());
+  await act(async () => fire({ timestamp: 123456, coords: { longitude: 124.8, latitude: 10.3, accuracy: 12 } }));
+  expect(result.current.lastFixAt).toBe(123456);
+});
+
+test("lastFixAt is null before a fix", async () => {
+  const { result } = await renderHook(() => useUserLocation(true));
+  await waitFor(() => expect(L.watchPositionAsync).toHaveBeenCalled());
+  expect(result.current.lastFixAt).toBeNull();
+});

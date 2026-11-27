@@ -8,9 +8,11 @@ type State = {
   status: UserLocationStatus;
   position: LngLat | null;
   accuracyM: number | null;
+  lastFixAt: number | null;
 };
 
-const IDLE: State = { status: "idle", position: null, accuracyM: null };
+const NO_FIX = { position: null, accuracyM: null, lastFixAt: null };
+const IDLE: State = { status: "idle", ...NO_FIX };
 
 /**
  * Live GPS position while `active` (works offline: GPS needs no data).
@@ -35,31 +37,34 @@ export function useUserLocation(
     let sub: Location.LocationSubscription | null = null;
 
     (async () => {
-      setState({ status: "locating", position: null, accuracyM: null });
+      setState({ status: "locating", ...NO_FIX });
       const perm = await Location.requestForegroundPermissionsAsync();
       if (cancelled) return;
       setCanAskAgain(perm.status === "granted" || perm.canAskAgain !== false);
       const servicesOn = perm.status === "granted" && (await Location.hasServicesEnabledAsync());
       if (cancelled) return;
       if (!servicesOn) {
-        setState({ status: "denied", position: null, accuracyM: null });
+        setState({ status: "denied", ...NO_FIX });
         return;
       }
       const s = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.High, distanceInterval: 5 },
+        // Fixes every second even when standing still, so fix age stays a
+        // meaningful signal-quality measure (see gps.ts).
+        { accuracy: Location.Accuracy.High, timeInterval: 1000, distanceInterval: 0 },
         (loc) => {
           if (cancelled) return;
           setState({
             status: "ready",
             position: [loc.coords.longitude, loc.coords.latitude],
             accuracyM: loc.coords.accuracy ?? null,
+            lastFixAt: loc.timestamp ?? Date.now(),
           });
         },
       );
       if (cancelled) s.remove();
       else sub = s;
     })().catch(() => {
-      if (!cancelled) setState({ status: "denied", position: null, accuracyM: null });
+      if (!cancelled) setState({ status: "denied", ...NO_FIX });
     });
 
     return () => {
