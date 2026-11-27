@@ -5,6 +5,8 @@ import { PlaceMapModal } from "../PlaceMapModal";
 // --- MapLibre stand-ins: render children, expose camera calls and map props ---
 const mockCamera = { fitBounds: jest.fn(), flyTo: jest.fn() };
 let mockMapProps: Record<string, unknown> = {};
+let mockCameraProps: Record<string, unknown> = {};
+let mockLayers: Record<string, any>[] = [];
 jest.mock("@maplibre/maplibre-react-native", () => {
   const React = require("react");
   const Pass = ({ children }: { children?: unknown }) => children ?? null;
@@ -13,12 +15,17 @@ jest.mock("@maplibre/maplibre-react-native", () => {
       mockMapProps = props;
       return props.children;
     },
-    Camera: React.forwardRef((_p: unknown, ref: unknown) => {
+    Camera: React.forwardRef((p: Record<string, unknown>, ref: unknown) => {
+      mockCameraProps = p;
       React.useImperativeHandle(ref, () => mockCamera);
       return null;
     }),
     GeoJSONSource: Pass,
-    Layer: () => null,
+    Layer: (p: Record<string, unknown>) => {
+      mockLayers.push(p);
+      return null;
+    },
+    Images: () => null,
     Marker: Pass,
   };
 });
@@ -28,6 +35,9 @@ jest.mock("react-native-safe-area-context", () =>
 jest.mock("../../map/tiles", () => ({
   getOfflineTilesUrl: () => Promise.resolve("pmtiles://test"),
 }));
+jest.mock("../../map/preload", () => ({ configureMapCache: jest.fn() }));
+let mockHeading: { heading: number | null; accuracy: number | null } = { heading: null, accuracy: null };
+jest.mock("../../map/useHeading", () => ({ useHeading: () => mockHeading }));
 jest.mock("expo-network", () => ({
   useNetworkState: () => ({ isConnected: true, isInternetReachable: true }),
 }));
@@ -36,6 +46,7 @@ type Loc = {
   status: "idle" | "locating" | "ready" | "denied";
   position: [number, number] | null;
   accuracyM: number | null;
+  lastFixAt: number | null;
   canAskAgain: boolean;
   retry: () => void;
 };
@@ -50,11 +61,14 @@ const finishStyle = () =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockMapProps = {};
-  mockLoc = { status: "locating", position: null, accuracyM: null, canAskAgain: true, retry: jest.fn() };
+  mockCameraProps = {};
+  mockLayers = [];
+  mockHeading = { heading: null, accuracy: null };
+  mockLoc = { status: "locating", position: null, accuracyM: null, lastFixAt: null, canAskAgain: true, retry: jest.fn() };
 });
 
 test("first fix waits for the map style before framing both pins", async () => {
-  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10 };
+  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   expect(mockCamera.fitBounds).not.toHaveBeenCalled();
@@ -64,7 +78,7 @@ test("first fix waits for the map style before framing both pins", async () => {
 });
 
 test("at the place: zooms to street level instead of fitting a zero-size box", async () => {
-  mockLoc = { ...mockLoc, status: "ready", position: [124.7900, 10.3501], accuracyM: 10 };
+  mockLoc = { ...mockLoc, status: "ready", position: [124.7900, 10.3501], accuracyM: 10, lastFixAt: Date.now() };
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   await finishStyle();
@@ -98,4 +112,73 @@ test("locating: card says it is finding the user", async () => {
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   expect(screen.getByText("Finding your location…")).toBeTruthy();
+});
+
+const layerIds = () => mockLayers.map((l) => l.id as string);
+
+test("floating card replaces the bottom bar", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(screen.queryByText("Directions")).toBeNull();
+  expect(screen.getAllByText("Test Falls").length).toBeGreaterThan(0);
+});
+
+test("HUD shows SEARCHING before the first fix", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(screen.getByText("GPS · SEARCHING")).toBeTruthy();
+});
+
+test("HUD shows FAILED when denied", async () => {
+  mockLoc = { ...mockLoc, status: "denied" };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(screen.getByText("GPS · FAILED TO LOCATE")).toBeTruthy();
+});
+
+test("HUD shows LOCATED with a good fresh fix", async () => {
+  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 8, lastFixAt: Date.now() };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(screen.getByText("GPS · LOCATED")).toBeTruthy();
+});
+
+test("camera is limited to the offline area", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(mockCameraProps).toMatchObject({
+    maxBounds: [124.65, 10.15, 124.95, 10.55],
+    minZoom: 10,
+    maxZoom: 18,
+  });
+});
+
+test("route is solid with a glow under the core", async () => {
+  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  const ids = layerIds();
+  expect(ids).toContain("route-glow");
+  expect(ids.lastIndexOf("route-glow")).toBeLessThan(ids.lastIndexOf("route-core"));
+  for (const l of mockLayers.filter((x) => String(x.id).startsWith("route"))) {
+    expect(l.paint?.["line-dasharray"]).toBeUndefined();
+  }
+});
+
+test("heading arrow only when heading is known", async () => {
+  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(layerIds()).not.toContain("user-heading");
+  expect(layerIds()).toContain("user-glow");
+  expect(screen.getByText("--°")).toBeTruthy();
+});
+
+test("heading arrow rotates with the heading", async () => {
+  mockHeading = { heading: 90, accuracy: 3 };
+  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  const arrow = mockLayers.filter((l) => l.id === "user-heading").at(-1);
+  expect(arrow?.layout?.["icon-rotate"]).toBe(90);
 });

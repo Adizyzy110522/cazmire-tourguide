@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Modal, Pressable, Text, View } from "react-native";
-import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNetworkState } from "expo-network";
 import {
@@ -12,29 +12,22 @@ import {
   type CameraRef,
   type LngLatBounds,
 } from "@maplibre/maplibre-react-native";
-import {
-  fonts,
-  palette,
-  radius,
-  type,
-  useTheme,
-  useThemeMode,
-} from "../theme/brand";
-import {
-  describeLeg,
-  distanceMeters,
-  HERE_RADIUS_M,
-  type LngLat,
-} from "../map/geo";
+import { fonts, palette, radius, type, useTheme, useThemeMode } from "../theme/brand";
+import { describeLeg, distanceMeters, HERE_RADIUS_M, type LngLat } from "../map/geo";
 import { getRoute } from "../map/route";
-import {
-  buildMapStyle,
-  ESRI_ATTRIBUTION,
-  OSM_ATTRIBUTION,
-  type MapMode,
-} from "../map/style";
+import { buildMapStyle, ESRI_ATTRIBUTION, OSM_ATTRIBUTION, type MapMode } from "../map/style";
 import { getOfflineTilesUrl } from "../map/tiles";
 import { useUserLocation } from "../map/useUserLocation";
+import { useHeading } from "../map/useHeading";
+import { gpsQuality, gpsStatus } from "../map/gps";
+import { MAX_ZOOM, MIN_ZOOM, OFFLINE_BOUNDS } from "../map/bounds";
+import { configureMapCache } from "../map/preload";
+import { Compass } from "./map/Compass";
+import { GpsChip } from "./map/GpsChip";
+import { InfoCard } from "./map/InfoCard";
+import { PulsingPin } from "./map/PulsingPin";
+import { UserLayers } from "./map/UserLayers";
+import { useNow } from "./map/useNow";
 
 const NOTICE_MS = 3000;
 const SATELLITE_OFFLINE = "Satellite needs internet";
@@ -45,20 +38,6 @@ const boundsOf = (a: LngLat, b: LngLat): LngLatBounds => [
   Math.max(a[0], b[0]),
   Math.max(a[1], b[1]),
 ];
-
-// Circle radius (px) that matches `meters` on the ground at every zoom.
-const metersToPixels = (meters: number, lat: number) => {
-  const atZoom0 = meters / (156543.03 * Math.cos((lat * Math.PI) / 180));
-  return [
-    "interpolate",
-    ["exponential", 2],
-    ["zoom"],
-    0,
-    atZoom0,
-    22,
-    atZoom0 * 2 ** 22,
-  ] as ["interpolate", ["exponential", number], ["zoom"], number, number, number, number];
-};
 
 export function PlaceMapModal({
   visible,
@@ -74,8 +53,11 @@ export function PlaceMapModal({
   const insets = useSafeAreaInsets();
   const net = useNetworkState();
   const loc = useUserLocation(visible);
+  const { heading, accuracy: headingAccuracy } = useHeading(visible);
+  const now = useNow(visible);
   const cam = useRef<CameraRef>(null);
   const fitted = useRef(false);
+  const activeSince = useRef(Date.now());
 
   const [mode, setMode] = useState<MapMode>("map");
   const [tilesUrl, setTilesUrl] = useState<string | null>(null);
@@ -87,6 +69,14 @@ export function PlaceMapModal({
   const offline = net.isInternetReachable === false || net.isConnected === false;
   const shownMode: MapMode = mode === "satellite" && offline ? "map" : mode;
 
+  const quality = gpsQuality(loc.accuracyM, loc.lastFixAt, now);
+  const status = gpsStatus({
+    quality,
+    denied: loc.status === "denied",
+    activeSince: activeSince.current,
+    now,
+  });
+
   // Load the bundled map file; reset per-open state when closed.
   useEffect(() => {
     if (!visible) {
@@ -96,6 +86,8 @@ export function PlaceMapModal({
       setNotice(null);
       return;
     }
+    activeSince.current = Date.now();
+    configureMapCache();
     let live = true;
     getOfflineTilesUrl()
       .then((u) => live && setTilesUrl(u))
@@ -126,19 +118,15 @@ export function PlaceMapModal({
   };
 
   const fit = () => {
-    // Far apart: frame both pins. At the place (or no fix): street level,
-    // since fitting a near-zero-size box would zoom in to the maximum.
+    // Far apart: frame both pins clear of the HUD. At the place (or no fix):
+    // street level, since fitting a near-zero-size box would overzoom.
     if (loc.position && distanceMeters(loc.position, target) >= HERE_RADIUS_M) {
       cam.current?.fitBounds(boundsOf(loc.position, target), {
-        padding: { top: insets.top + 90, bottom: 230, left: 60, right: 60 },
+        padding: { top: insets.top + 150, bottom: insets.bottom + 190, left: 60, right: 90 },
         duration: 700,
       });
     } else {
-      cam.current?.flyTo({
-        center: target,
-        zoom: loc.position ? 17 : 15,
-        duration: 700,
-      });
+      cam.current?.flyTo({ center: target, zoom: loc.position ? 17 : 15, duration: 700 });
     }
   };
 
@@ -152,23 +140,23 @@ export function PlaceMapModal({
   }, [loc.status, mapReady]);
 
   const style = useMemo(
-    () =>
-      tilesUrl
-        ? buildMapStyle({ theme: t, isDark, mode: shownMode, tilesUrl })
-        : null,
+    () => (tilesUrl ? buildMapStyle({ theme: t, isDark, mode: shownMode, tilesUrl }) : null),
     [t, isDark, shownMode, tilesUrl],
   );
 
   const route = loc.position ? getRoute(loc.position, target) : null;
   const leg = loc.position ? describeLeg(loc.position, target) : null;
+  const cardLine =
+    loc.status === "denied"
+      ? "Turn on location to see how far you are"
+      : leg
+        ? [leg.distanceText, leg.directionText].filter(Boolean).join(" · ")
+        : "Finding your location…";
+
+  const hudSurface = { backgroundColor: t.surface + "EB", borderWidth: 1, borderColor: t.border };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: t.background }}>
         {style && (
           <Map
@@ -182,6 +170,9 @@ export function PlaceMapModal({
             <Camera
               ref={cam}
               initialViewState={{ center: target, zoom: 15 }}
+              minZoom={MIN_ZOOM}
+              maxZoom={MAX_ZOOM}
+              maxBounds={OFFLINE_BOUNDS}
             />
 
             {route && (
@@ -194,238 +185,176 @@ export function PlaceMapModal({
                 }}
               >
                 <Layer
-                  id="route-line"
+                  id="route-glow"
                   type="line"
-                  layout={{ "line-cap": "round" }}
+                  layout={{ "line-cap": "round", "line-join": "round" }}
                   paint={{
                     "line-color": palette.carmine,
-                    "line-width": 3,
-                    "line-dasharray": [2, 2],
+                    "line-width": 10,
+                    "line-blur": 6,
+                    "line-opacity": 0.45,
                   }}
                 />
-              </GeoJSONSource>
-            )}
-
-            {loc.position && loc.accuracyM != null && (
-              <GeoJSONSource
-                id="accuracy"
-                data={{
-                  type: "Feature",
-                  properties: {},
-                  geometry: { type: "Point", coordinates: loc.position },
-                }}
-              >
                 <Layer
-                  id="accuracy-ring"
-                  type="circle"
-                  paint={{
-                    "circle-radius": metersToPixels(loc.accuracyM, loc.position[1]),
-                    "circle-color": t.text,
-                    "circle-opacity": 0.08,
-                    "circle-stroke-color": t.text,
-                    "circle-stroke-opacity": 0.2,
-                    "circle-stroke-width": 1,
-                  }}
+                  id="route-core"
+                  type="line"
+                  layout={{ "line-cap": "round", "line-join": "round" }}
+                  paint={{ "line-color": palette.carmine, "line-width": 4 }}
                 />
               </GeoJSONSource>
             )}
 
             {loc.position && (
-              <Marker id="you" lngLat={loc.position}>
-                <View
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: radius.dot,
-                    backgroundColor: t.text,
-                    borderWidth: 3,
-                    borderColor: t.surface,
-                  }}
-                />
-              </Marker>
+              <UserLayers
+                position={loc.position}
+                accuracyM={loc.accuracyM}
+                heading={heading}
+                quality={quality}
+                isDark={isDark}
+              />
             )}
 
             <Marker id="place" lngLat={target} anchor="bottom">
-              <View style={{ alignItems: "center" }}>
-                <View
-                  style={{
-                    backgroundColor: t.surface,
-                    borderColor: t.border,
-                    borderWidth: 1,
-                    borderRadius: radius.sm,
-                    paddingHorizontal: 8,
-                    paddingVertical: 4,
-                    maxWidth: 180,
-                  }}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={{ fontFamily: fonts.semibold, fontSize: 12, color: t.text }}
-                  >
-                    {place.name}
-                  </Text>
-                </View>
-                <MaterialCommunityIcons
-                  name="map-marker"
-                  size={40}
-                  color={palette.carmine}
-                />
-              </View>
+              <PulsingPin name={place.name} />
             </Marker>
           </Map>
         )}
 
-        {/* Top bar: close + Map/Satellite */}
-        <View
-          style={{
-            position: "absolute",
-            top: insets.top + 12,
-            left: 16,
-            right: 16,
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <Pressable
-            onPress={onClose}
-            hitSlop={12}
-            accessibilityLabel="Close map"
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: radius.dot,
-              backgroundColor: t.surface,
-              borderWidth: 1,
-              borderColor: t.border,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Feather name="x" size={22} color={t.text} />
-          </Pressable>
-
+        {/* HUD overlay */}
+        <View pointerEvents="box-none" testID="map-hud" style={{ position: "absolute", inset: 0 }}>
+          {/* Top row: close · GPS status · Map/Satellite */}
           <View
+            pointerEvents="box-none"
             style={{
+              position: "absolute",
+              top: insets.top + 12,
+              left: 16,
+              right: 16,
               flexDirection: "row",
-              backgroundColor: t.surface,
-              borderWidth: 1,
-              borderColor: t.border,
-              borderRadius: radius.dot,
-              padding: 3,
+              alignItems: "center",
+              gap: 8,
             }}
           >
-            {(["map", "satellite"] as const).map((m) => {
-              const on = shownMode === m;
-              return (
-                <Pressable
-                  key={m}
-                  onPress={() => chooseMode(m)}
-                  accessibilityState={{ selected: on }}
-                  style={{
-                    paddingHorizontal: 14,
-                    paddingVertical: 8,
-                    borderRadius: radius.dot,
-                    backgroundColor: on ? t.accent : "transparent",
-                  }}
-                >
-                  <Text
+            <Pressable
+              onPress={onClose}
+              hitSlop={12}
+              accessibilityLabel="Close map"
+              style={{
+                ...hudSurface,
+                width: 40,
+                height: 40,
+                borderRadius: radius.dot,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Feather name="x" size={20} color={t.text} />
+            </Pressable>
+            <View style={{ flex: 1, alignItems: "flex-start" }}>
+              <GpsChip status={status} quality={quality} />
+            </View>
+            <View style={{ ...hudSurface, flexDirection: "row", borderRadius: radius.dot, padding: 3 }}>
+              {(["map", "satellite"] as const).map((m) => {
+                const on = shownMode === m;
+                return (
+                  <Pressable
+                    key={m}
+                    onPress={() => chooseMode(m)}
+                    accessibilityState={{ selected: on }}
                     style={{
-                      fontFamily: fonts.semibold,
-                      fontSize: 13,
-                      color: on ? t.onAccent : t.textSecondary,
+                      paddingHorizontal: 12,
+                      paddingVertical: 7,
+                      borderRadius: radius.dot,
+                      backgroundColor: on ? t.accent : "transparent",
                     }}
                   >
-                    {m === "map" ? "Map" : "Satellite"}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Bottom: notice, attribution, card */}
-        <View
-          pointerEvents="box-none"
-          style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
-        >
-          {notice && (
-            <View
-              style={{
-                alignSelf: "center",
-                backgroundColor: t.text,
-                borderRadius: radius.dot,
-                paddingHorizontal: 14,
-                paddingVertical: 8,
-                marginBottom: 10,
-              }}
-            >
-              <Text style={{ fontFamily: fonts.medium, fontSize: 13, color: t.background }}>
-                {notice}
-              </Text>
+                    <Text
+                      style={{
+                        fontFamily: fonts.semibold,
+                        fontSize: 12,
+                        color: on ? t.onAccent : t.textSecondary,
+                      }}
+                    >
+                      {m === "map" ? "Map" : "Sat"}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
-          )}
+          </View>
 
-          <Text
-            style={{
-              alignSelf: "flex-end",
-              marginRight: 10,
-              marginBottom: 6,
-              fontFamily: fonts.body,
-              fontSize: 9,
-              textAlign: "right",
-              color: shownMode === "satellite" ? "#FFFFFF" : t.textTertiary,
-              textShadowColor: shownMode === "satellite" ? "rgba(0,0,0,0.6)" : "transparent",
-              textShadowRadius: 2,
-            }}
-          >
-            {[OSM_ATTRIBUTION, ...(shownMode === "satellite" ? ESRI_ATTRIBUTION : [])].join("\n")}
-          </Text>
+          {/* Compass under the toggle */}
+          <View style={{ position: "absolute", top: insets.top + 64, right: 16 }}>
+            <Compass heading={heading} accuracy={headingAccuracy} />
+          </View>
 
+          {/* Bottom: notice, attribution, floating card + recenter */}
           <View
-            style={{
-              backgroundColor: t.surface,
-              borderTopWidth: 1,
-              borderColor: t.border,
-              paddingHorizontal: 24,
-              paddingTop: 20,
-              paddingBottom: insets.bottom + 20,
-            }}
+            pointerEvents="box-none"
+            style={{ position: "absolute", left: 16, right: 16, bottom: insets.bottom + 16 }}
           >
-            <Text style={[type.label, { color: t.textTertiary }]}>Directions</Text>
+            {notice && (
+              <View
+                style={{
+                  alignSelf: "center",
+                  backgroundColor: t.text,
+                  borderRadius: radius.dot,
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  marginBottom: 10,
+                }}
+              >
+                <Text style={{ fontFamily: fonts.medium, fontSize: 13, color: t.background }}>
+                  {notice}
+                </Text>
+              </View>
+            )}
             <Text
-              numberOfLines={2}
               style={{
-                fontFamily: fonts.bold,
-                fontSize: 22,
-                letterSpacing: -0.6,
-                color: t.text,
-                marginTop: 6,
+                alignSelf: "flex-end",
+                marginBottom: 6,
+                fontFamily: fonts.body,
+                fontSize: 9,
+                textAlign: "right",
+                color: shownMode === "satellite" ? "#FFFFFF" : t.textTertiary,
+                textShadowColor: shownMode === "satellite" ? "rgba(0,0,0,0.6)" : "transparent",
+                textShadowRadius: 2,
               }}
             >
-              {place.name}
+              {[OSM_ATTRIBUTION, ...(shownMode === "satellite" ? ESRI_ATTRIBUTION : [])].join("\n")}
             </Text>
-
-            <Text style={[type.body, { color: t.textSecondary, marginTop: 8 }]}>
-              {loc.status === "denied"
-                ? "Turn on location to see how far you are"
-                : leg
-                  ? [leg.distanceText, leg.directionText].filter(Boolean).join(" · ")
-                  : "Finding your location…"}
-            </Text>
-
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
-              {loc.status === "denied" &&
-                (loc.canAskAgain ? (
-                  <CardButton label="Try again" icon="refresh-cw" onPress={loc.retry} />
-                ) : (
-                  <CardButton
-                    label="Open settings"
-                    icon="settings"
-                    onPress={() => Linking.openSettings().catch(() => {})}
-                  />
-                ))}
-              <CardButton label="Recenter" icon="crosshair" onPress={fit} />
+            <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
+              <InfoCard
+                title={place.name}
+                line={cardLine}
+                actions={
+                  loc.status === "denied" ? (
+                    loc.canAskAgain ? (
+                      <CardButton label="Try again" icon="refresh-cw" onPress={loc.retry} />
+                    ) : (
+                      <CardButton
+                        label="Open settings"
+                        icon="settings"
+                        onPress={() => Linking.openSettings().catch(() => {})}
+                      />
+                    )
+                  ) : undefined
+                }
+              />
+              <Pressable
+                onPress={fit}
+                accessibilityLabel="Recenter"
+                style={{
+                  ...hudSurface,
+                  width: 48,
+                  height: 48,
+                  borderRadius: radius.dot,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Feather name="crosshair" size={20} color={t.accentOnSurface} />
+              </Pressable>
             </View>
           </View>
         </View>
@@ -440,7 +369,7 @@ function CardButton({
   onPress,
 }: {
   label: string;
-  icon: "refresh-cw" | "crosshair" | "settings";
+  icon: "refresh-cw" | "settings";
   onPress: () => void;
 }) {
   const t = useTheme();
@@ -451,14 +380,14 @@ function CardButton({
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        paddingHorizontal: 16,
-        paddingVertical: 10,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
         borderWidth: 1,
         borderColor: pressed ? t.accent : t.border,
         borderRadius: radius.md,
       })}
     >
-      <Feather name={icon} size={16} color={t.accentOnSurface} />
+      <Feather name={icon} size={15} color={t.accentOnSurface} />
       <Text style={[type.button, { color: t.text }]}>{label}</Text>
     </Pressable>
   );
