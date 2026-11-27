@@ -5,6 +5,7 @@ import { PlaceMapModal } from "../PlaceMapModal";
 // --- MapLibre stand-ins: render children, expose camera calls and map props ---
 const mockCamera = { fitBounds: jest.fn(), flyTo: jest.fn() };
 let mockMapProps: Record<string, unknown> = {};
+let mockNegMapProps: Record<string, unknown> | null = null;
 let mockCameraProps: Record<string, unknown> = {};
 let mockLayers: Record<string, any>[] = [];
 let mockSources: Record<string, string> = {};
@@ -14,11 +15,12 @@ jest.mock("@maplibre/maplibre-react-native", () => {
   const SourceCtx = React.createContext(null);
   return {
     Map: (props: Record<string, unknown> & { children?: unknown }) => {
-      mockMapProps = props;
+      if (props.testID === "intro-negative-map") mockNegMapProps = props;
+      else mockMapProps = props;
       return props.children;
     },
     Camera: React.forwardRef((p: Record<string, unknown>, ref: unknown) => {
-      mockCameraProps = p;
+      if (p.maxBounds) mockCameraProps = p; // the real map's camera (the intro's negative copy has none)
       React.useImperativeHandle(ref, () => mockCamera);
       return null;
     }),
@@ -81,6 +83,7 @@ const finishStyle = () =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockMapProps = {};
+  mockNegMapProps = null;
   mockCameraProps = {};
   mockLayers = [];
   mockSources = {};
@@ -89,12 +92,14 @@ beforeEach(() => {
   mockLoc = { status: "locating", position: null, accuracyM: null, lastFixAt: null, canAskAgain: true, retry: jest.fn() };
 });
 
-test("first fix waits for the map style before framing both pins", async () => {
+test("first fix waits for the map style and the intro before framing both pins", async () => {
   mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   expect(mockCamera.fitBounds).not.toHaveBeenCalled();
   await finishStyle();
+  expect(mockCamera.fitBounds).not.toHaveBeenCalled(); // the negative copy must keep the same view
+  await fireEvent.press(screen.getByTestId("intro-scan"));
   expect(mockCamera.fitBounds).toHaveBeenCalledTimes(1);
   expect(mockCamera.fitBounds.mock.calls[0][0]).toEqual([124.75, 10.35, 124.79, 10.37]);
 });
@@ -104,6 +109,7 @@ test("at the place: zooms to street level instead of fitting a zero-size box", a
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   await finishStyle();
+  await fireEvent.press(screen.getByTestId("intro-scan"));
   expect(mockCamera.fitBounds).not.toHaveBeenCalled();
   expect(mockCamera.flyTo).toHaveBeenCalledWith(
     expect.objectContaining({ center: [124.79, 10.35], zoom: 17 }),
@@ -344,4 +350,14 @@ describe("GPS tooltip", () => {
     await ui.rerender(<PlaceMapModal visible onClose={() => {}} place={place} />);
     expect(screen.getByText("Balhin ug laing lugar nga hawan bai")).toBeTruthy();
   });
+});
+
+test("intro: a negative copy of the map sits under the scan, centred where the real map starts", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(mockNegMapProps).not.toBeNull();
+  expect(mockNegMapProps!.androidView).toBe("texture");
+  expect(mockCameraProps.initialViewState).toEqual({ center: [124.79, 10.35], zoom: 15 });
+  await fireEvent.press(screen.getByTestId("intro-scan"));
+  expect(screen.queryByTestId("intro-negative-map")).toBeNull();
 });

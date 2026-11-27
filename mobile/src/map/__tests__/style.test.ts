@@ -101,3 +101,29 @@ test("satellite raster fades fast and uses 512 tiles", () => {
   const r = s.layers.find((l) => l.id === "satellite");
   expect(r?.type === "raster" && r.paint?.["raster-fade-duration"]).toBe(100);
 });
+
+describe("negative style (intro)", () => {
+  const { buildNegativeStyle } = require("../style");
+  const { palette } = require("../../theme/brand");
+  const paint = (s: { layers: { id: string; paint?: Record<string, unknown> }[] }, id: string) =>
+    s.layers.find((l) => l.id === id)?.paint ?? {};
+
+  test("dark theme: light land, charcoal roads, faint red terrain", () => {
+    const s = buildNegativeStyle({ tilesUrl: "pmtiles://x", isDark: true });
+    expect(paint(s, "earth")["fill-color"]).toBe(palette.parchment);
+    expect(paint(s, "roads")["line-color"]).toBe(palette.carbon);
+    expect(paint(s, "parks")["fill-color"]).toBe(palette.carmine);
+    expect(paint(s, "parks")["fill-opacity"]).toBeLessThan(0.3);
+  });
+
+  test("light theme inverts the other way: dark land, light roads", () => {
+    const s = buildNegativeStyle({ tilesUrl: "pmtiles://x", isDark: false });
+    expect(paint(s, "earth")["fill-color"]).toBe(palette.carbon);
+    expect(paint(s, "roads")["line-color"]).toBe(palette.parchment);
+  });
+
+  test("no labels and no satellite", () => {
+    const s = buildNegativeStyle({ tilesUrl: "pmtiles://x", isDark: true });
+    expect(s.layers.some((l: { type: string }) => l.type === "symbol" || l.type === "raster")).toBe(false);
+  });
+});

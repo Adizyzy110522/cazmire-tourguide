@@ -1,12 +1,6 @@
-import { INTRO, introPhaseAt } from "../intro";
+import { INTRO } from "../intro";
 
-test("intro timeline phases", () => {
-  expect(introPhaseAt(0)).toBe("cover");
-  expect(introPhaseAt(300)).toBe("scan");
-  expect(introPhaseAt(1700)).toBe("hud");
-  expect(introPhaseAt(2500)).toBe("done");
-});
-
-test("intro lasts about 2.4 s", () => {
-  expect(INTRO.coverHoldMs + INTRO.scanMs + INTRO.hudMs).toBe(2400);
+test("intro timeline: waits up to 1.5 s for the map, then about 2.3 s of scan + HUD", () => {
+  expect(INTRO).toEqual({ readyCapMs: 1500, scanMs: 1600, neonFadeMs: 800, hudMs: 700 });
+  expect(INTRO.scanMs + INTRO.hudMs).toBeLessThanOrEqual(2400);
 });

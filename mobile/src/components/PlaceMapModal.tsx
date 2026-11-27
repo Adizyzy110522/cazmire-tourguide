@@ -85,7 +85,9 @@ export function PlaceMapModal({
   const net = useNetworkState();
   const loc = useUserLocation(visible);
   const now = useNow(visible);
-  const intro = useIntro(visible);
+  // The map is declared before mapReady exists; the intro waits for its style.
+  const [mapReady, setMapReady] = useState(false);
+  const intro = useIntro(visible, mapReady);
   const routeShown = intro.phase === "hud" || intro.phase === "done";
   const cam = useRef<CameraRef>(null);
   const fitted = useRef(false);
@@ -98,8 +100,6 @@ export function PlaceMapModal({
   const [tip, setTip] = useState<{ text: string; ms: number } | null>(null);
   const tipPrev = useRef<GpsStatus | null>(null);
   const tipLastWeakAt = useRef<number | null>(null);
-  // The native camera drops commands sent before the style has loaded.
-  const [mapReady, setMapReady] = useState(false);
 
   const target = useMemo<LngLat>(
     () => [place.location.lng, place.location.lat],
@@ -195,14 +195,17 @@ export function PlaceMapModal({
     }
   };
 
-  // First GPS fix (once the map can move): frame both pins, once per open.
+  // First GPS fix: frame both pins, once per open. Waits for the style (the
+  // native camera drops earlier commands) and for the intro to finish, so
+  // the real map and its negative copy keep the same view during the scan.
+  const introDone = intro.phase === "done";
   useEffect(() => {
-    if (loc.status === "ready" && mapReady && !fitted.current) {
+    if (loc.status === "ready" && mapReady && introDone && !fitted.current) {
       fitted.current = true;
       fit();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loc.status, mapReady]);
+  }, [loc.status, mapReady, introDone]);
 
   const style = useMemo(
     () => (tilesUrl ? buildMapStyle({ theme: t, isDark, mode: shownMode, tilesUrl, glyphsUrl }) : null),
@@ -459,7 +462,13 @@ export function PlaceMapModal({
           </Animated.View>
         </View>
 
-        {intro.phase !== "done" && <IntroScan progress={intro.progress} onSkip={intro.skip} />}
+        {intro.phase !== "done" && (
+          <IntroScan
+            progress={intro.progress}
+            onSkip={intro.skip}
+            negative={tilesUrl ? { tilesUrl, isDark, center: target } : null}
+          />
+        )}
       </View>
     </Modal>
   );

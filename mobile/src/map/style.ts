@@ -186,3 +186,43 @@ export function buildMapStyle(opts: {
     layers,
   };
 }
+
+/**
+ * The intro's "negative" of the map: the theme's colours inverted with the
+ * brand palette (dark theme: light land, charcoal roads; light theme: the
+ * other way round), faint red on parks and terrain. No labels or imagery.
+ */
+export function buildNegativeStyle(opts: { tilesUrl: string; isDark: boolean }): StyleSpecification {
+  const { tilesUrl, isDark } = opts;
+  const land = isDark ? palette.parchment : palette.carbon;
+  const ink = isDark ? palette.carbon : palette.parchment;
+  const v = { source: "osm" } as const;
+  return {
+    version: 8,
+    sources: { osm: { type: "vector", url: tilesUrl, attribution: OSM_ATTRIBUTION } },
+    layers: [
+      { id: "background", type: "background", paint: { "background-color": ink } },
+      { id: "earth", type: "fill", ...v, "source-layer": "earth", paint: { "fill-color": land } },
+      {
+        id: "parks",
+        type: "fill",
+        ...v,
+        "source-layer": "landuse",
+        filter: ["in", ["get", "kind"], ["literal", ["park", "forest", "wood", "nature_reserve", "grass", "farmland"]]],
+        paint: { "fill-color": palette.carmine, "fill-opacity": 0.18 },
+      },
+      { id: "water", type: "fill", ...v, "source-layer": "water", paint: { "fill-color": ink, "fill-opacity": 0.85 } },
+      {
+        id: "roads",
+        type: "line",
+        ...v,
+        "source-layer": "roads",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": ink,
+          "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 10, 0.6, 16, 5],
+        },
+      },
+    ],
+  };
+}

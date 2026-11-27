@@ -1,17 +1,10 @@
-// Timeline of the map's opening "neon scan" (about 2.4 s).
+// Timeline of the map's opening "negative reveal" scan.
 
 export const INTRO = {
-  coverHoldMs: 200, // screen covered while the map loads underneath
-  scanMs: 1400, // scan line sweeps top → bottom, revealing the map
+  readyCapMs: 1500, // longest wait for the map to load before the sweep starts anyway
+  scanMs: 1600, // scan band glides top → bottom, revealing the real map over its negative
   neonFadeMs: 800, // neon roads fade back to normal after the sweep
-  hudMs: 800, // HUD animates in
+  hudMs: 700, // HUD animates in
 } as const;
 
 export type IntroPhase = "cover" | "scan" | "hud" | "done";
-
-export function introPhaseAt(ms: number): IntroPhase {
-  if (ms < INTRO.coverHoldMs) return "cover";
-  if (ms < INTRO.coverHoldMs + INTRO.scanMs) return "scan";
-  if (ms < INTRO.coverHoldMs + INTRO.scanMs + INTRO.hudMs) return "hud";
-  return "done";
-}
