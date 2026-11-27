@@ -50,7 +50,8 @@ export function formatDistance(m: number): string {
   return rounded < 1000 ? `${rounded} m` : `${(m / 1000).toFixed(1)} km`;
 }
 
-const HERE_RADIUS_M = 30;
+/** Closer than this counts as being at the place. */
+export const HERE_RADIUS_M = 30;
 
 /** Card copy for the trip from `from` to `to`. */
 export function describeLeg(

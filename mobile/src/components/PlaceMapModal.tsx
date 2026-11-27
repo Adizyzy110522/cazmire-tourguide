@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Modal, Pressable, Text, View } from "react-native";
+import { Linking, Modal, Pressable, Text, View } from "react-native";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNetworkState } from "expo-network";
@@ -20,7 +20,12 @@ import {
   useTheme,
   useThemeMode,
 } from "../theme/brand";
-import { describeLeg, type LngLat } from "../map/geo";
+import {
+  describeLeg,
+  distanceMeters,
+  HERE_RADIUS_M,
+  type LngLat,
+} from "../map/geo";
 import { getRoute } from "../map/route";
 import {
   buildMapStyle,
@@ -75,6 +80,8 @@ export function PlaceMapModal({
   const [mode, setMode] = useState<MapMode>("map");
   const [tilesUrl, setTilesUrl] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The native camera drops commands sent before the style has loaded.
+  const [mapReady, setMapReady] = useState(false);
 
   const target: LngLat = [place.location.lng, place.location.lat];
   const offline = net.isInternetReachable === false || net.isConnected === false;
@@ -84,6 +91,7 @@ export function PlaceMapModal({
   useEffect(() => {
     if (!visible) {
       fitted.current = false;
+      setMapReady(false);
       setMode("map");
       setNotice(null);
       return;
@@ -118,24 +126,30 @@ export function PlaceMapModal({
   };
 
   const fit = () => {
-    if (loc.position) {
+    // Far apart: frame both pins. At the place (or no fix): street level,
+    // since fitting a near-zero-size box would zoom in to the maximum.
+    if (loc.position && distanceMeters(loc.position, target) >= HERE_RADIUS_M) {
       cam.current?.fitBounds(boundsOf(loc.position, target), {
         padding: { top: insets.top + 90, bottom: 230, left: 60, right: 60 },
         duration: 700,
       });
     } else {
-      cam.current?.flyTo({ center: target, zoom: 15, duration: 700 });
+      cam.current?.flyTo({
+        center: target,
+        zoom: loc.position ? 17 : 15,
+        duration: 700,
+      });
     }
   };
 
-  // First GPS fix: frame both pins, once per open.
+  // First GPS fix (once the map can move): frame both pins, once per open.
   useEffect(() => {
-    if (loc.status === "ready" && !fitted.current) {
+    if (loc.status === "ready" && mapReady && !fitted.current) {
       fitted.current = true;
       fit();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loc.status]);
+  }, [loc.status, mapReady]);
 
   const style = useMemo(
     () =>
@@ -163,6 +177,7 @@ export function PlaceMapModal({
             attribution={false}
             logo={false}
             compass={false}
+            onDidFinishLoadingStyle={() => setMapReady(true)}
           >
             <Camera
               ref={cam}
@@ -400,9 +415,16 @@ export function PlaceMapModal({
             </Text>
 
             <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
-              {loc.status === "denied" && (
-                <CardButton label="Try again" icon="refresh-cw" onPress={loc.retry} />
-              )}
+              {loc.status === "denied" &&
+                (loc.canAskAgain ? (
+                  <CardButton label="Try again" icon="refresh-cw" onPress={loc.retry} />
+                ) : (
+                  <CardButton
+                    label="Open settings"
+                    icon="settings"
+                    onPress={() => Linking.openSettings().catch(() => {})}
+                  />
+                ))}
               <CardButton label="Recenter" icon="crosshair" onPress={fit} />
             </View>
           </View>
@@ -418,7 +440,7 @@ function CardButton({
   onPress,
 }: {
   label: string;
-  icon: "refresh-cw" | "crosshair";
+  icon: "refresh-cw" | "crosshair" | "settings";
   onPress: () => void;
 }) {
   const t = useTheme();

@@ -98,3 +98,16 @@ test("unmount before watch resolves still removes the late subscription", async 
   await act(async () => resolveWatch({ remove }));
   expect(remove).toHaveBeenCalledTimes(1);
 });
+
+test("permanent denial reports canAskAgain false", async () => {
+  L.requestForegroundPermissionsAsync.mockResolvedValue({ status: "denied", canAskAgain: false } as never);
+  const { result } = await renderHook(() => useUserLocation(true));
+  await waitFor(() => expect(result.current.status).toBe("denied"));
+  expect(result.current.canAskAgain).toBe(false);
+});
+
+test("canAskAgain defaults to true", async () => {
+  const { result } = await renderHook(() => useUserLocation(true));
+  await waitFor(() => expect(L.watchPositionAsync).toHaveBeenCalled());
+  expect(result.current.canAskAgain).toBe(true);
+});

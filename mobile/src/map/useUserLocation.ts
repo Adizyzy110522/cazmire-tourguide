@@ -17,9 +17,14 @@ const IDLE: State = { status: "idle", position: null, accuracyM: null };
  * Asks for foreground permission only when it becomes active, and stops
  * watching as soon as it goes inactive or unmounts.
  */
-export function useUserLocation(active: boolean): State & { retry: () => void } {
+export function useUserLocation(
+  active: boolean,
+): State & { canAskAgain: boolean; retry: () => void } {
   const [state, setState] = useState<State>(IDLE);
   const [attempt, setAttempt] = useState(0);
+  // false after a permanent denial: asking again shows no dialog, so the UI
+  // should send the user to system settings instead.
+  const [canAskAgain, setCanAskAgain] = useState(true);
 
   useEffect(() => {
     if (!active) {
@@ -33,6 +38,7 @@ export function useUserLocation(active: boolean): State & { retry: () => void } 
       setState({ status: "locating", position: null, accuracyM: null });
       const perm = await Location.requestForegroundPermissionsAsync();
       if (cancelled) return;
+      setCanAskAgain(perm.status === "granted" || perm.canAskAgain !== false);
       const servicesOn = perm.status === "granted" && (await Location.hasServicesEnabledAsync());
       if (cancelled) return;
       if (!servicesOn) {
@@ -63,5 +69,5 @@ export function useUserLocation(active: boolean): State & { retry: () => void } 
   }, [active, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { ...state, retry };
+  return { ...state, canAskAgain, retry };
 }
