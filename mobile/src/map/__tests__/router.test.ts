@@ -65,3 +65,17 @@ test("getRoute uses the road graph when loaded", () => {
   expect(r.byRoad).toBe(true);
   expect(r.coordinates.length).toBeGreaterThan(2);
 });
+
+test("ends in disconnected road pieces return no route", () => {
+  const g = buildGraph([
+    ...square,
+    { cls: 2, nodeIds: [90, 91], coords: [[124.83, 10.3], [124.831, 10.3]] },
+  ]);
+  expect(createRouter(g).route([124.8, 10.3001], [124.8305, 10.3001])).toBeNull();
+});
+
+test("same edge, walking backwards along it", () => {
+  const r = createRouter(buildGraph(square)).route([124.806, 10.3001], [124.804, 10.3001]);
+  expect(r!.distanceM).toBeLessThan(400);
+  expect(r!.coordinates[0]).toEqual([124.806, 10.3001]);
+});

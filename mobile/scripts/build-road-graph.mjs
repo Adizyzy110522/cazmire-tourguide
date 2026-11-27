@@ -7,7 +7,7 @@
 // Map data © OpenStreetMap contributors (ODbL).
 import { createReadStream, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { buildGraph, encodeGraph, highwayClass } from "../src/map/graph/format.ts";
+import { buildGraph, encodeGraph, highwayClass, largestComponent } from "../src/map/graph/format.ts";
 
 const require = createRequire(import.meta.url);
 const osmPbf = require("osm-pbf-parser");
@@ -66,7 +66,10 @@ console.log(
 );
 console.log(`kept ${nodes.size.toLocaleString()} nodes in the area, ${ways.length.toLocaleString()} road pieces`);
 
-const graph = buildGraph(ways);
+const full = buildGraph(ways);
+// Drop road fragments that are not connected to the main network.
+const graph = largestComponent(full);
+console.log(`kept the main network: ${graph.nodeLng.length.toLocaleString()} of ${full.nodeLng.length.toLocaleString()} nodes`);
 const bytes = encodeGraph(graph);
 writeFileSync(output, bytes);
 console.log(

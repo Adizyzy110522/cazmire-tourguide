@@ -78,3 +78,23 @@ test("encode/decode round trip", () => {
 test("decodeGraph rejects a file that isn't a road graph", () => {
   expect(() => decodeGraph(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]))).toThrow(/road graph/i);
 });
+
+test("largestComponent drops road fragments not connected to the main network", () => {
+  const { largestComponent } = require("../graph/format");
+  const g = buildGraph([
+    ...plus, // 5 nodes, 4 edges, connected
+    { cls: 2, nodeIds: [90, 91], coords: [[124.9, 10.4], [124.901, 10.4]] }, // isolated service road
+  ]);
+  expect(g.edgeFrom.length).toBe(5);
+  const main = largestComponent(g);
+  expect(main.nodeLng.length).toBe(5);
+  expect(main.edgeFrom.length).toBe(4);
+  // geometry and endpoints stay consistent after re-indexing
+  for (let e = 0; e < main.edgeFrom.length; e++) {
+    const s = main.edgeGeomStart[e];
+    expect([main.geomLng[s], main.geomLat[s]]).toEqual([main.nodeLng[main.edgeFrom[e]], main.nodeLat[main.edgeFrom[e]]]);
+    const z = s + main.edgeGeomLen[e] - 1;
+    expect([main.geomLng[z], main.geomLat[z]]).toEqual([main.nodeLng[main.edgeTo[e]], main.nodeLat[main.edgeTo[e]]]);
+  }
+  expect(main.geomLng.length).toBe(8); // 4 two-point edges
+});

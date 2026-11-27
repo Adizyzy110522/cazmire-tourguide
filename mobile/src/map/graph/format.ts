@@ -189,3 +189,77 @@ export function decodeGraph(bytes: Uint8Array): RoadGraph {
   }
   return g;
 }
+
+/**
+ * Keep only the largest connected road network. OSM often has short roads
+ * that don't share a node with the network; snapping onto one would make
+ * every route from there fail.
+ */
+export function largestComponent(g: RoadGraph): RoadGraph {
+  const n = g.nodeLng.length;
+  const m = g.edgeFrom.length;
+  // union-find over edges
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (x: number): number => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+  for (let e = 0; e < m; e++) {
+    const a = find(g.edgeFrom[e]);
+    const b = find(g.edgeTo[e]);
+    if (a !== b) parent[a] = b;
+  }
+  const size = new Map<number, number>();
+  for (let i = 0; i < n; i++) size.set(find(i), (size.get(find(i)) ?? 0) + 1);
+  let root = -1;
+  let best = -1;
+  for (const [r, s] of size) if (s > best) [root, best] = [r, s];
+
+  const newIndex = new Int32Array(n).fill(-1);
+  const nLng: number[] = [];
+  const nLat: number[] = [];
+  for (let i = 0; i < n; i++)
+    if (find(i) === root) {
+      newIndex[i] = nLng.length;
+      nLng.push(g.nodeLng[i]);
+      nLat.push(g.nodeLat[i]);
+    }
+
+  const eFrom: number[] = [];
+  const eTo: number[] = [];
+  const eLen: number[] = [];
+  const eCls: number[] = [];
+  const eStart: number[] = [];
+  const eGLen: number[] = [];
+  const gLng: number[] = [];
+  const gLat: number[] = [];
+  for (let e = 0; e < m; e++) {
+    if (newIndex[g.edgeFrom[e]] < 0) continue;
+    eFrom.push(newIndex[g.edgeFrom[e]]);
+    eTo.push(newIndex[g.edgeTo[e]]);
+    eLen.push(g.edgeLen[e]);
+    eCls.push(g.edgeCls[e]);
+    eStart.push(gLng.length);
+    eGLen.push(g.edgeGeomLen[e]);
+    for (let k = g.edgeGeomStart[e]; k < g.edgeGeomStart[e] + g.edgeGeomLen[e]; k++) {
+      gLng.push(g.geomLng[k]);
+      gLat.push(g.geomLat[k]);
+    }
+  }
+  return {
+    nodeLng: Float64Array.from(nLng),
+    nodeLat: Float64Array.from(nLat),
+    edgeFrom: Uint32Array.from(eFrom),
+    edgeTo: Uint32Array.from(eTo),
+    edgeLen: Float32Array.from(eLen),
+    edgeCls: Uint8Array.from(eCls),
+    edgeGeomStart: Uint32Array.from(eStart),
+    edgeGeomLen: Uint16Array.from(eGLen),
+    geomLng: Float64Array.from(gLng),
+    geomLat: Float64Array.from(gLat),
+  };
+}
