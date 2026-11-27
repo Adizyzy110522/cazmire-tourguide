@@ -26,7 +26,15 @@
       "expo-sqlite",
       "expo-image",
       "expo-font",
-      "expo-splash-screen"
+      "expo-splash-screen",
+      "@maplibre/maplibre-react-native",
+      "expo-asset",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "E-Laag uses your location to show how far you are from a place."
+        }
+      ]
     ]
   }
 }
