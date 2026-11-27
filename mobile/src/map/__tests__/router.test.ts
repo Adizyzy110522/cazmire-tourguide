@@ -92,3 +92,31 @@ test("same edge, walking backwards along it", () => {
   expect(r.distanceM).toBeLessThan(400);
   expect(r.coordinates[0]).toEqual([124.806, 10.3001]);
 });
+
+test("setting the same road graph again doesn't rebuild or re-route (place page revisits)", () => {
+  const { onRoadGraphChange } = require("../route");
+  const g = buildGraph(square);
+  const seen = jest.fn();
+  const off = onRoadGraphChange(seen);
+  setRoadGraph(g);
+  setRoadGraph(g);
+  expect(seen).toHaveBeenCalledTimes(1);
+  off();
+});
+
+test("ends on unconnected networks answer at once, without searching the whole network", () => {
+  // a 150×150 street grid (22,500 junctions) and a separate island road
+  const ways: Way[] = [];
+  const id = (i: number, j: number) => i * 1000 + j + 1;
+  const at = (i: number, j: number): LngLat => [124.0 + i * 0.002, 11.0 + j * 0.002];
+  for (let i = 0; i < 150; i++)
+    for (let j = 0; j < 150; j++) {
+      if (i + 1 < 150) ways.push({ cls: 2, nodeIds: [id(i, j), id(i + 1, j)], coords: [at(i, j), at(i + 1, j)] });
+      if (j + 1 < 150) ways.push({ cls: 2, nodeIds: [id(i, j), id(i, j + 1)], coords: [at(i, j), at(i, j + 1)] });
+    }
+  ways.push({ cls: 2, nodeIds: [900001, 900002], coords: [[124.35, 11.0], [124.351, 11.0]] });
+  const r = createRouter(buildGraph(ways));
+  const t0 = Date.now();
+  expect(r.route([124.001, 11.001], [124.3505, 11.0001])).toEqual({ fail: "noConnection" });
+  expect(Date.now() - t0).toBeLessThan(100);
+});

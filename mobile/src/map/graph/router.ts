@@ -211,6 +211,24 @@ export function createRouter(g: RoadGraph) {
     return { coordinates, distanceM: polylineLength(coordinates) };
   }
 
+  // Road network id per node: ends on different networks (an island without
+  // a bridge) can't be joined, so answer at once instead of searching.
+  const net = new Int32Array(nNodes);
+  for (let i = 0; i < nNodes; i++) net[i] = i;
+  const find = (x: number): number => {
+    while (net[x] !== x) {
+      net[x] = net[net[x]];
+      x = net[x];
+    }
+    return x;
+  };
+  for (let e = 0; e < nEdges; e++) {
+    const a = find(g.edgeFrom[e]);
+    const b = find(g.edgeTo[e]);
+    if (a !== b) net[a] = b;
+  }
+  for (let i = 0; i < nNodes; i++) net[i] = find(i);
+
   // Search state, reused across routes (the region graph has ~110k nodes).
   const gCost = new Float64Array(nNodes);
   const prevEdge = new Int32Array(nNodes);
@@ -221,6 +239,7 @@ export function createRouter(g: RoadGraph) {
     const s = snap(from);
     const t = snap(to);
     if (!s || !t) return { fail: "noRoad" };
+    if (net[g.edgeFrom[s.edge]] !== net[g.edgeFrom[t.edge]]) return { fail: "noConnection" };
 
     const sLen = g.edgeLen[s.edge];
     const tLen = g.edgeLen[t.edge];

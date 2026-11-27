@@ -1,11 +1,13 @@
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import * as Location from "expo-location";
-import { DeviceMotion } from "expo-sensors";
+import { Accelerometer, DeviceMotion, Magnetometer } from "expo-sensors";
 import { useHeading } from "../useHeading";
 
 jest.mock("expo-location", () => ({ watchHeadingAsync: jest.fn() }));
 jest.mock("expo-sensors", () => ({
   DeviceMotion: { isAvailableAsync: jest.fn(), setUpdateInterval: jest.fn(), addListener: jest.fn() },
+  Accelerometer: { isAvailableAsync: jest.fn(), setUpdateInterval: jest.fn(), addListener: jest.fn() },
+  Magnetometer: { isAvailableAsync: jest.fn(), setUpdateInterval: jest.fn(), addListener: jest.fn() },
 }));
 
 const L = Location as jest.Mocked<typeof Location>;
@@ -19,9 +21,24 @@ const flat = (heading: number) => ({ rotation: { alpha: -heading * d, beta: 0, g
 // the animated angle's current value
 const angleOf = (v: unknown) => (v as { __getValue: () => number }).__getValue();
 
+const A = Accelerometer as jest.Mocked<typeof Accelerometer>;
+const G = Magnetometer as jest.Mocked<typeof Magnetometer>;
+let fireAcc: (v: unknown) => void = () => {};
+let fireMag: (v: unknown) => void = () => {};
+
 beforeEach(() => {
   jest.clearAllMocks();
   M.isAvailableAsync.mockResolvedValue(true);
+  A.isAvailableAsync.mockResolvedValue(false);
+  G.isAvailableAsync.mockResolvedValue(false);
+  A.addListener.mockImplementation((cb) => {
+    fireAcc = cb as (v: unknown) => void;
+    return { remove: jest.fn() } as never;
+  });
+  G.addListener.mockImplementation((cb) => {
+    fireMag = cb as (v: unknown) => void;
+    return { remove: jest.fn() } as never;
+  });
   M.addListener.mockImplementation((cb) => {
     fireMotion = cb as (m: unknown) => void;
     return { remove: removeMotion } as never;
@@ -38,6 +55,18 @@ test("reads the phone's fused rotation sensor at display rate", async () => {
   expect(M.setUpdateInterval).toHaveBeenCalledWith(16);
   await act(async () => fireMotion(flat(90)));
   expect(result.current.heading).toBe(90);
+  expect(L.watchHeadingAsync).not.toHaveBeenCalled();
+});
+
+test("no gyroscope: builds the heading from accelerometer + magnetometer (still right when tilted)", async () => {
+  M.isAvailableAsync.mockResolvedValue(false);
+  A.isAvailableAsync.mockResolvedValue(true);
+  G.isAvailableAsync.mockResolvedValue(true);
+  const { result } = await renderHook(() => useHeading(true));
+  await waitFor(() => expect(G.addListener).toHaveBeenCalled());
+  await act(async () => fireAcc({ x: 0, y: 0, z: 1 }));
+  await act(async () => fireMag({ x: -20, y: 0, z: -40 }));
+  expect(result.current.heading).toBeCloseTo(90, 0);
   expect(L.watchHeadingAsync).not.toHaveBeenCalled();
 });
 

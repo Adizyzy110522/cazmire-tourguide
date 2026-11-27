@@ -69,7 +69,7 @@ console.log(`kept ${nodes.size.toLocaleString()} nodes in the area, ${ways.lengt
 
 const full = buildGraph(ways);
 // Drop small fragments; keep every real network (islands without bridges have their own).
-const MIN_NETWORK_NODES = 500;
+const MIN_NETWORK_NODES = 20; // small islands keep their roads, so they answer "no road connection"
 const graph = keepComponents(full, MIN_NETWORK_NODES);
 console.log(`kept networks of ${MIN_NETWORK_NODES}+ nodes: ${graph.nodeLng.length.toLocaleString()} of ${full.nodeLng.length.toLocaleString()} nodes`);
 const bytes = encodeGraph(graph);

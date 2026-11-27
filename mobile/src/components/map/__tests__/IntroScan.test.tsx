@@ -49,3 +49,11 @@ test("without the negative map (not loaded yet), the cover alone sweeps", async 
   expect(screen.queryByTestId("intro-negative-map")).toBeNull();
   expect(screen.getByTestId("intro-cover")).toBeTruthy();
 });
+
+test("tells the screen when the negative map has drawn (the sweep waits for both maps)", async () => {
+  const onDrawn = jest.fn();
+  await render(<IntroScan progress={new Animated.Value(0)} onSkip={() => {}} negative={negative} onNegativeDrawn={onDrawn} />);
+  expect(onDrawn).not.toHaveBeenCalled();
+  await act(async () => mockNegProps.onDidFinishRenderingMapFully());
+  expect(onDrawn).toHaveBeenCalledTimes(1);
+});

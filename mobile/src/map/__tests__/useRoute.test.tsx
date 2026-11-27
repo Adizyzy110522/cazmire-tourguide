@@ -38,11 +38,31 @@ test("walking along the drawn route doesn't recompute it", async () => {
   expect(result.current).toBe(first);
 });
 
-test("leaving the route by more than 40 m recomputes it", async () => {
+test("leaving a road route by more than 40 m recomputes it", async () => {
+  const { buildGraph } = require("../graph/format");
+  const { setRoadGraph } = require("../route");
+  await act(async () =>
+    setRoadGraph(buildGraph([{ cls: 0, nodeIds: [1, 2], coords: [[124.79, 10.3], [124.82, 10.3]] }])),
+  );
+  try {
+    const { result, rerender, first } = await routed();
+    expect(first!.byRoad).toBe(true);
+    await rerender({ from: off60m });
+    await waitFor(() => expect(result.current).not.toBe(first));
+    expect(result.current!.coordinates[0]).toEqual(off60m);
+  } finally {
+    await act(async () => setRoadGraph(null));
+  }
+});
+
+test("a straight-line fallback isn't recomputed for straying off it (only every 200 m)", async () => {
   const { result, rerender, first } = await routed();
+  expect(first!.byRoad).toBe(false);
   await rerender({ from: off60m });
-  await waitFor(() => expect(result.current).not.toBe(first));
-  expect(result.current!.coordinates[0]).toEqual(off60m);
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  expect(result.current).toBe(first);
 });
 
 test("recomputes after 200 m of progress so the distance stays current", async () => {

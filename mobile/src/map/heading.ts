@@ -45,14 +45,41 @@ export function phoneHeading(alpha: number, beta: number, gamma: number): number
   const cb = Math.cos(beta);
   const sg = Math.sin(gamma);
   const cg = Math.cos(gamma);
-  // device axes in world (east, north)
-  const yE = -sa * cb;
-  const yN = ca * cb;
-  const zE = ca * sg + sa * sb * cg;
-  const zN = sa * sg - ca * sb * cg;
-  const upright = Math.abs(sb); // vertical part of the top-edge axis
-  const e = yE - zE * upright;
-  const n = yN - zN * upright;
+  // device axes in world (east, north); sin(beta) is the top edge's vertical part
+  return headingFromAxes(-sa * cb, ca * cb, ca * sg + sa * sb * cg, sa * sg - ca * sb * cg, sb);
+}
+
+/**
+ * Same as phoneHeading, for phones without a gyroscope: the rotation is
+ * built from gravity (accelerometer, g) and the magnetic field (µT), in
+ * Android device axes, the way SensorManager.getRotationMatrix does.
+ */
+export function headingFromGravityMag(
+  acc: [number, number, number],
+  mag: [number, number, number],
+): number | null {
+  const norm = (v: number[]) => Math.hypot(v[0], v[1], v[2]);
+  const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const an = norm(acc);
+  if (an < 0.1) return null; // free fall
+  const up = acc.map((x) => x / an);
+  const h = cross(mag, up); // east, in device axes
+  const hn = norm(h);
+  if (hn < 0.1) return null; // no usable field (or pointing straight along gravity)
+  const east = h.map((x) => x / hn);
+  const north = cross(up, east);
+  return headingFromAxes(east[1], north[1], east[2], north[2], up[1]);
+}
+
+/**
+ * Heading from the device's top-edge axis Y and screen axis Z expressed in
+ * world east/north, and Y's vertical part. Flat: Y rules; as the top edge
+ * tilts up (or down), −Z weighted by Y's signed vertical part takes over.
+ * The two agree, so there's no jump; a flat sideways roll doesn't bend it.
+ */
+function headingFromAxes(yE: number, yN: number, zE: number, zN: number, yUp: number): number | null {
+  const e = yE - zE * yUp;
+  const n = yN - zN * yUp;
   if (Math.hypot(e, n) < 1e-3) return null;
   return (((Math.atan2(e, n) * 180) / Math.PI) % 360 + 360) % 360;
 }

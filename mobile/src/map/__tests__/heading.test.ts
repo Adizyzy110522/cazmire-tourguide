@@ -49,3 +49,20 @@ test("unwrapAngle continues across north instead of jumping back", () => {
   expect(unwrapAngle(-5, 350)).toBe(-10);
   expect(unwrapAngle(720, 90)).toBe(810);
 });
+
+describe("review fixes", () => {
+  const { phoneHeading, headingFromGravityMag } = require("../heading");
+  const d = Math.PI / 180;
+  const near = (a: number | null, b: number) =>
+    expect(Math.abs(((((a ?? NaN) - b) % 360) + 540) % 360 - 180)).toBeLessThan(0.5);
+
+  test("top edge tipped down 60° (facing north) doesn't flip to south", () => near(phoneHeading(0, -60 * d, 0), 0));
+
+  // No gyroscope: gravity (accelerometer, in g) + magnetic field (µT), Android device axes.
+  // Earth's field points north and down (~20 µT north, ~40 µT down here).
+  test("no-gyro fallback: flat, top edge north", () => near(headingFromGravityMag([0, 0, 1], [0, 20, -40]), 0));
+  test("no-gyro fallback: flat, top edge east", () => near(headingFromGravityMag([0, 0, 1], [-20, 0, -40]), 90));
+  test("no-gyro fallback: upright facing north", () => near(headingFromGravityMag([0, 1, 0], [0, -40, -20]), 0));
+  test("no-gyro fallback: upright facing east", () => near(headingFromGravityMag([0, 1, 0], [-20, -40, 0]), 90)); // X points south
+  test("no-gyro fallback: free fall / no field gives null", () => expect(headingFromGravityMag([0, 0, 0], [0, 20, -40])).toBeNull());
+});

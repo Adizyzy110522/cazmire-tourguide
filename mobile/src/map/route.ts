@@ -9,10 +9,13 @@ export type Route = {
 };
 
 let router: ReturnType<typeof createRouter> | null = null;
+let current: RoadGraph | null = null;
 const listeners = new Set<() => void>();
 
 /** Install (or clear) the offline road graph; routes recompute when it changes. */
 export function setRoadGraph(g: RoadGraph | null): void {
+  if (g === current) return; // same (cached) graph: keep the built index
+  current = g;
   router = g ? createRouter(g) : null;
   listeners.forEach((l) => l());
 }

@@ -1,20 +1,23 @@
 import * as Location from "expo-location";
-import { DeviceMotion } from "expo-sensors";
+import { Accelerometer, DeviceMotion, Magnetometer } from "expo-sensors";
 import { useEffect, useSyncExternalStore } from "react";
 import { Animated } from "react-native";
-import { phoneHeading, unwrapAngle } from "./heading";
+import { headingFromGravityMag, phoneHeading, unwrapAngle } from "./heading";
 
 // One shared heading for everything on screen (compass dial, map arrow).
 //
 // Source: the phone's fused rotation sensor (gyroscope + accelerometer +
 // magnetometer) at ~60 Hz, turned into the direction of the phone's top edge
-// (see phoneHeading). Without it, expo-location's compass heading.
+// (see phoneHeading). Phones without a gyroscope (DeviceMotion needs one on
+// Android): accelerometer + magnetometer, same maths. Last resort:
+// expo-location's compass heading.
 //
 // Output: `angle`, an Animated.Value (smoothed, unwrapped degrees) that the
 // dial and arrow turn with at display rate without any React render; and
 // `heading` (0–360) as React state for labels, at most 10 times a second.
 
 const SENSOR_INTERVAL_MS = 16;
+const GRAVITY_SMOOTHING = 0.8; // low-pass on the accelerometer so hand shake doesn't swing the heading
 const SMOOTH_TAU_MS = 60; // time constant of the exponential smoothing
 const SETTLED_DEG = 0.1;
 const LABEL_EVERY_MS = 100;
@@ -91,6 +94,32 @@ async function start() {
         if (deg !== null) onReading(deg);
       });
       remove = () => sub.remove();
+      return;
+    }
+    if ((await Accelerometer.isAvailableAsync()) && (await Magnetometer.isAvailableAsync())) {
+      if (!live()) return;
+      let acc: [number, number, number] | null = null;
+      let mag: [number, number, number] | null = null;
+      const update = () => {
+        if (gen !== generation || !acc || !mag) return;
+        const deg = headingFromGravityMag(acc, mag);
+        if (deg !== null) onReading(deg);
+      };
+      Accelerometer.setUpdateInterval(SENSOR_INTERVAL_MS);
+      Magnetometer.setUpdateInterval(SENSOR_INTERVAL_MS);
+      const a = Accelerometer.addListener(({ x, y, z }) => {
+        const k = GRAVITY_SMOOTHING;
+        acc = acc ? [acc[0] * k + x * (1 - k), acc[1] * k + y * (1 - k), acc[2] * k + z * (1 - k)] : [x, y, z];
+        update();
+      });
+      const m = Magnetometer.addListener(({ x, y, z }) => {
+        mag = [x, y, z];
+        update();
+      });
+      remove = () => {
+        a.remove();
+        m.remove();
+      };
       return;
     }
   } catch {

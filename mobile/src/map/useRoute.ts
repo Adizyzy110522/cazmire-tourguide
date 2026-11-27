@@ -52,7 +52,8 @@ export function useRoute(from: LngLat | null, to: LngLat): R | null {
     setTimeout(() => {
       if (!mounted.current || last.current?.from !== f) return;
       const r = getRoute(f, to);
-      drawn.current = r.coordinates;
+      // A straight-line fallback isn't a path to follow: only refresh it every 200 m.
+      drawn.current = r.byRoad ? r.coordinates : null;
       setRoute(r);
     }, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps

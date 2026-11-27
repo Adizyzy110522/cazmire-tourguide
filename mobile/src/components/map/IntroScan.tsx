@@ -26,10 +26,13 @@ export function IntroScan({
   progress,
   onSkip,
   negative,
+  onNegativeDrawn,
 }: {
   progress: Animated.Value;
   onSkip: () => void;
   negative: NegativeMap | null;
+  /** The negative map has drawn: the sweep can start without it popping in. */
+  onNegativeDrawn?: () => void;
 }) {
   const t = useTheme();
   const { height } = useWindowDimensions();
@@ -64,7 +67,10 @@ export function IntroScan({
               touchPitch={false}
               touchRotate={false}
               dragPan={false}
-              onDidFinishRenderingMapFully={() => setNegDrawn(true)}
+              onDidFinishRenderingMapFully={() => {
+                setNegDrawn(true);
+                onNegativeDrawn?.();
+              }}
             >
               <Camera initialViewState={{ center: negative.center, zoom: 15 }} />
             </Map>

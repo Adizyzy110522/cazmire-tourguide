@@ -89,7 +89,9 @@ export function PlaceMapModal({
   const now = useNow(visible);
   // The map is declared before mapReady exists; the intro waits for its style.
   const [mapReady, setMapReady] = useState(false);
-  const intro = useIntro(visible, mapReady);
+  const [negativeDrawn, setNegativeDrawn] = useState(false);
+  // The sweep starts once both the real map and its negative have drawn (max 1.5 s).
+  const intro = useIntro(visible, mapReady && negativeDrawn);
   const routeShown = intro.phase === "hud" || intro.phase === "done";
   const cam = useRef<CameraRef>(null);
   const fitted = useRef(false);
@@ -124,6 +126,7 @@ export function PlaceMapModal({
     if (!visible) {
       fitted.current = false;
       setMapReady(false);
+      setNegativeDrawn(false);
       setMode("map");
       setNotice(null);
       setTip(null);
@@ -483,6 +486,7 @@ export function PlaceMapModal({
             progress={intro.progress}
             onSkip={intro.skip}
             negative={tilesUrl ? { tilesUrl, isDark, center: target } : null}
+            onNegativeDrawn={() => setNegativeDrawn(true)}
           />
         )}
       </View>
