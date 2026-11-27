@@ -29,6 +29,8 @@ import { useUserLocation } from "../map/useUserLocation";
 import { gpsQuality, gpsStatus, type GpsStatus } from "../map/gps";
 import { nextGpsTip } from "../map/gpsTip";
 import { GpsTip } from "./map/GpsTip";
+import { HereLabel } from "./map/HereLabel";
+import { BOUNDARY_ATTRIBUTION, hereText, whereAmI } from "../map/whereAmI";
 import { MAX_ZOOM, MIN_ZOOM, OFFLINE_BOUNDS } from "../map/bounds";
 import { configureMapCache } from "../map/preload";
 import { LiveCompass } from "./map/Compass";
@@ -213,6 +215,12 @@ export function PlaceMapModal({
   );
 
   const route = useRoute(loc.position, target);
+  const posLng = loc.position?.[0];
+  const posLat = loc.position?.[1];
+  const here = useMemo(
+    () => (posLng === undefined || posLat === undefined ? null : hereText(whereAmI([posLng, posLat]))),
+    [posLng, posLat],
+  );
   const cardLine = describeTrip(loc.status === "denied", loc.position, target, route);
 
   const hudSurface = { backgroundColor: t.surface + "EB", borderWidth: 1, borderColor: t.border };
@@ -363,13 +371,21 @@ export function PlaceMapModal({
             </View>
           </Animated.View>
 
-          {/* Under the GPS chip: tooltip */}
-          <View
+          {/* Under the GPS chip: where you are, then the tooltip */}
+          <Animated.View
             pointerEvents="none"
-            style={{ position: "absolute", top: insets.top + 52, left: 64, right: 96 }}
+            style={{
+              position: "absolute",
+              top: insets.top + 60,
+              left: 64,
+              right: 96,
+              opacity: hudAnim.topOpacity,
+              transform: [{ translateY: hudAnim.topY }],
+            }}
           >
+            {here && <HereLabel text={here} />}
             <GpsTip text={tip?.text ?? null} />
-          </View>
+          </Animated.View>
 
           {/* Compass under the toggle */}
           <Animated.View
@@ -424,7 +440,7 @@ export function PlaceMapModal({
                 textShadowRadius: 2,
               }}
             >
-              {[OSM_ATTRIBUTION, ...(shownMode === "satellite" ? ESRI_ATTRIBUTION : [])].join("\n")}
+              {[OSM_ATTRIBUTION, BOUNDARY_ATTRIBUTION, ...(shownMode === "satellite" ? ESRI_ATTRIBUTION : [])].join("\n")}
             </Text>
             <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
               <InfoCard

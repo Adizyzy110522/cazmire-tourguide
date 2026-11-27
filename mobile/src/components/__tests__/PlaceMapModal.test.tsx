@@ -361,3 +361,31 @@ test("intro: a negative copy of the map sits under the scan, centred where the r
   await fireEvent.press(screen.getByTestId("intro-scan"));
   expect(screen.queryByTestId("intro-negative-map")).toBeNull();
 });
+
+describe("'You are in' label", () => {
+  test("names the town and province where the GPS puts you", async () => {
+    mockLoc = { ...mockLoc, status: "ready", position: [124.7488, 10.3735], accuracyM: 8, lastFixAt: Date.now() };
+    await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+    await flush();
+    expect(screen.getByText("You are in Hilongos, Leyte")).toBeTruthy();
+  });
+
+  test("hidden until there's a fix", async () => {
+    await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+    await flush();
+    expect(screen.queryByText(/^You are/)).toBeNull();
+  });
+
+  test("outside every town: says you're outside Region 8", async () => {
+    mockLoc = { ...mockLoc, status: "ready", position: [120.98, 14.6], accuracyM: 8, lastFixAt: Date.now() };
+    await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+    await flush();
+    expect(screen.getByText("You are outside Region 8")).toBeTruthy();
+  });
+
+  test("the boundary data is credited", async () => {
+    await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+    await flush();
+    expect(screen.getByText(/geoBoundaries/)).toBeTruthy();
+  });
+});
