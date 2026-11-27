@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { Animated, Easing, Text, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { fonts, palette, radius, useTheme } from "../../theme/brand";
@@ -7,7 +7,7 @@ const PIN = 40;
 const RING = 22;
 
 /** The destination pin: name label, marker, and a ring pulsing at its base. */
-export function PulsingPin({ name }: { name: string }) {
+export const PulsingPin = memo(function PulsingPin({ name }: { name: string }) {
   const t = useTheme();
   const pulse = useRef(new Animated.Value(0)).current;
 
@@ -23,6 +23,13 @@ export function PulsingPin({ name }: { name: string }) {
     anim.start();
     return () => anim.stop();
   }, [pulse]);
+  const ring = useMemo(
+    () => ({
+      opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.7, 0] }),
+      scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 2.2] }),
+    }),
+    [pulse],
+  );
 
   return (
     <View style={{ alignItems: "center" }}>
@@ -54,12 +61,12 @@ export function PulsingPin({ name }: { name: string }) {
             borderWidth: 2,
             borderColor: palette.carmine,
             backgroundColor: palette.carmine + "33",
-            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.7, 0] }),
-            transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 2.2] }) }],
+            opacity: ring.opacity,
+            transform: [{ scale: ring.scale }],
           }}
         />
         <MaterialCommunityIcons name="map-marker" size={PIN} color={palette.carmine} />
       </View>
     </View>
   );
-}
+});

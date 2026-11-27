@@ -1,9 +1,10 @@
+import { memo } from "react";
 import { Text, View } from "react-native";
 import { radius, type, useTheme, useThemeMode } from "../../theme/brand";
 import { GPS_STATUS_TEXT, gpsColor, type GpsQuality, type GpsStatus } from "../../map/gps";
 import { SatelliteIcon } from "./SatelliteIcon";
 
-export function GpsChip({ status, quality }: { status: GpsStatus; quality: GpsQuality }) {
+export const GpsChip = memo(function GpsChip({ status, quality }: { status: GpsStatus; quality: GpsQuality }) {
   const t = useTheme();
   const { isDark } = useThemeMode();
   const color = quality === "none" && status !== "failed" ? t.textSecondary : gpsColor(
@@ -30,4 +31,4 @@ export function GpsChip({ status, quality }: { status: GpsStatus; quality: GpsQu
       <Text style={[type.caption, { color: t.text }]}>{GPS_STATUS_TEXT[status]}</Text>
     </View>
   );
-}
+});

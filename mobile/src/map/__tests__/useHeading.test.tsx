@@ -51,3 +51,30 @@ test("unmount removes the subscription", async () => {
   await unmount();
   expect(remove).toHaveBeenCalledTimes(1);
 });
+
+describe("settling and sharing", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test("keeps easing to the final heading after events stop", async () => {
+    const { result } = await renderHook(() => useHeading(true));
+    await act(async () => {});
+    await act(async () => fire({ trueHeading: 0, magHeading: 0, accuracy: 3 }));
+    await act(async () => fire({ trueHeading: 30, magHeading: 30, accuracy: 3 }));
+    await act(async () => fire({ trueHeading: 60, magHeading: 60, accuracy: 3 }));
+    await act(async () => fire({ trueHeading: 90, magHeading: 90, accuracy: 3 }));
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(Math.abs((result.current.heading ?? 0) - 90)).toBeLessThan(1);
+  });
+
+  test("two users share one sensor subscription", async () => {
+    await renderHook(() => {
+      useHeading(true);
+      useHeading(true);
+    });
+    await act(async () => {});
+    expect(L.watchHeadingAsync).toHaveBeenCalledTimes(1);
+  });
+});

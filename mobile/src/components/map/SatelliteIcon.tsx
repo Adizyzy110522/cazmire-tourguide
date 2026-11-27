@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Animated, Easing, View } from "react-native";
 import Svg, { G, Line, Path, Rect } from "react-native-svg";
 import type { GpsStatus } from "../../map/gps";
@@ -40,14 +40,17 @@ export function SatelliteIcon({
   const failed = status === "failed";
 
   // searching: arcs light up one after the other; others: both pulse/flicker together
-  const inner =
-    status === "searching"
-      ? v.interpolate({ inputRange: [0, 0.3, 0.6, 1], outputRange: [0.15, 1, 0.15, 0.15] })
-      : v.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] });
-  const outer =
-    status === "searching"
-      ? v.interpolate({ inputRange: [0, 0.35, 0.65, 1], outputRange: [0.15, 0.15, 1, 0.15] })
-      : v.interpolate({ inputRange: [0, 1], outputRange: [0.25, 1] });
+  const { inner, outer } = useMemo(() => {
+    const searching = status === "searching";
+    return {
+      inner: searching
+        ? v.interpolate({ inputRange: [0, 0.3, 0.6, 1], outputRange: [0.15, 1, 0.15, 0.15] })
+        : v.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
+      outer: searching
+        ? v.interpolate({ inputRange: [0, 0.35, 0.65, 1], outputRange: [0.15, 0.15, 1, 0.15] })
+        : v.interpolate({ inputRange: [0, 1], outputRange: [0.25, 1] }),
+    };
+  }, [status, v]);
 
   const arc = (d: string, opacity: Animated.AnimatedInterpolation<number>) => (
     <Animated.View style={{ position: "absolute", inset: 0, opacity }}>

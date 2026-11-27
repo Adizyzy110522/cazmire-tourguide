@@ -10,6 +10,7 @@ let mockLayers: Record<string, any>[] = [];
 jest.mock("@maplibre/maplibre-react-native", () => {
   const React = require("react");
   const Pass = ({ children }: { children?: unknown }) => children ?? null;
+  const SourceCtx = React.createContext(null);
   return {
     Map: (props: Record<string, unknown> & { children?: unknown }) => {
       mockMapProps = props;
@@ -20,9 +21,10 @@ jest.mock("@maplibre/maplibre-react-native", () => {
       React.useImperativeHandle(ref, () => mockCamera);
       return null;
     }),
-    GeoJSONSource: Pass,
+    GeoJSONSource: ({ id, children }: { id: string; children?: unknown }) =>
+      React.createElement(SourceCtx.Provider, { value: id }, children),
     Layer: (p: Record<string, unknown>) => {
-      mockLayers.push(p);
+      mockLayers.push({ ...p, _source: React.useContext(SourceCtx) ?? p.source });
       return null;
     },
     Images: () => null,
@@ -171,11 +173,11 @@ test("route is solid with a glow under the core", async () => {
   }
 });
 
-test("heading arrow only when heading is known", async () => {
+test("heading arrow hidden until a heading is known", async () => {
   mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
-  expect(layerIds()).not.toContain("user-heading");
+  expect(mockLayers.filter((l) => l.id === "user-heading").at(-1)?.paint?.["icon-opacity"]).toBe(0);
   expect(layerIds()).toContain("user-glow");
   expect(screen.getByText("--°")).toBeTruthy();
 });
@@ -221,4 +223,15 @@ test("neon road layer is on during the intro", async () => {
   await fireEvent.press(screen.getByTestId("intro-scan"));
   const after = mockLayers.filter((l) => l.id === "roads-neon").at(-1);
   expect(after?.paint?.["line-opacity"]).toBe(0);
+});
+
+test("route and user marker share one source, route drawn underneath", async () => {
+  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  const last = (id: string) => mockLayers.filter((l) => l.id === id).at(-1)!;
+  expect(last("route-core")._source).toBe(last("user-dot")._source);
+  const ids = mockLayers.map((l) => l.id);
+  expect(ids.lastIndexOf("route-core")).toBeLessThan(ids.lastIndexOf("user-dot"));
+  expect(ids.lastIndexOf("route-glow")).toBeLessThan(ids.lastIndexOf("user-glow"));
 });

@@ -2,6 +2,7 @@ import { Text, View } from "react-native";
 import Svg, { Circle, Line, Path } from "react-native-svg";
 import { fonts, palette, radius, useTheme } from "../../theme/brand";
 import { headingLabel } from "../../map/heading";
+import { useHeading } from "../../map/useHeading";
 
 const SIZE = 56;
 const LOW_ACCURACY = 1; // Android sensor accuracy 0–1 means "needs calibration"
@@ -87,4 +88,10 @@ export function Compass({ heading, accuracy }: { heading: number | null; accurac
       </Text>
     </View>
   );
+}
+
+/** Compass fed by the shared heading reading (only this re-renders on heading changes). */
+export function LiveCompass() {
+  const { heading, accuracy } = useHeading(true);
+  return <Compass heading={heading} accuracy={accuracy} />;
 }

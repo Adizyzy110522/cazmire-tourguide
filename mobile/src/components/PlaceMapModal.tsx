@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNetworkState } from "expo-network";
 import {
   Camera,
-  GeoJSONSource,
   Layer,
   Map,
   Marker,
@@ -26,15 +25,14 @@ import type { Route } from "../map/route";
 import { buildMapStyle, ESRI_ATTRIBUTION, OSM_ATTRIBUTION, type MapMode } from "../map/style";
 import { getOfflineTilesUrl } from "../map/tiles";
 import { useUserLocation } from "../map/useUserLocation";
-import { useHeading } from "../map/useHeading";
 import { gpsQuality, gpsStatus } from "../map/gps";
 import { MAX_ZOOM, MIN_ZOOM, OFFLINE_BOUNDS } from "../map/bounds";
 import { configureMapCache } from "../map/preload";
-import { Compass } from "./map/Compass";
+import { LiveCompass } from "./map/Compass";
 import { GpsChip } from "./map/GpsChip";
 import { InfoCard } from "./map/InfoCard";
 import { PulsingPin } from "./map/PulsingPin";
-import { UserLayers } from "./map/UserLayers";
+import { NavLayers } from "./map/NavLayers";
 import { useNow } from "./map/useNow";
 import { useIntro } from "./map/useIntro";
 import { IntroScan } from "./map/IntroScan";
@@ -81,7 +79,6 @@ export function PlaceMapModal({
   const insets = useSafeAreaInsets();
   const net = useNetworkState();
   const loc = useUserLocation(visible);
-  const { heading, accuracy: headingAccuracy } = useHeading(visible);
   const now = useNow(visible);
   const intro = useIntro(visible);
   const routeShown = intro.phase === "hud" || intro.phase === "done";
@@ -95,7 +92,10 @@ export function PlaceMapModal({
   // The native camera drops commands sent before the style has loaded.
   const [mapReady, setMapReady] = useState(false);
 
-  const target: LngLat = [place.location.lng, place.location.lat];
+  const target = useMemo<LngLat>(
+    () => [place.location.lng, place.location.lat],
+    [place.location.lng, place.location.lat],
+  );
   const offline = net.isInternetReachable === false || net.isConnected === false;
   const shownMode: MapMode = mode === "satellite" && offline ? "map" : mode;
 
@@ -179,8 +179,19 @@ export function PlaceMapModal({
 
   const hudSurface = { backgroundColor: t.surface + "EB", borderWidth: 1, borderColor: t.border };
   // Staggered HUD entrance: each element animates over its own slice of the intro's HUD phase.
-  const hudIn = (start: number, end: number, from = 0, to = 1) =>
-    intro.hud.interpolate({ inputRange: [start, end], outputRange: [from, to], extrapolate: "clamp" });
+  // Built once per intro value (not per render), so re-renders don't rebuild native animation nodes.
+  const hudAnim = useMemo(() => {
+    const at = (start: number, end: number, from = 0, to = 1) =>
+      intro.hud.interpolate({ inputRange: [start, end], outputRange: [from, to], extrapolate: "clamp" });
+    return {
+      topOpacity: at(0, 0.6),
+      topY: at(0, 0.6, -12, 0),
+      compassOpacity: at(0.2, 0.8),
+      compassScale: at(0.2, 0.8, 0.8, 1),
+      bottomOpacity: at(0.4, 1),
+      bottomY: at(0.4, 1, 16, 0),
+    };
+  }, [intro.hud]);
 
   return (
     <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={onClose}>
@@ -229,50 +240,14 @@ export function PlaceMapModal({
               maxBounds={OFFLINE_BOUNDS}
             />
 
-            {route && (
-              <GeoJSONSource
-                id="route"
-                data={{
-                  type: "Feature",
-                  properties: {},
-                  geometry: { type: "LineString", coordinates: route.coordinates },
-                }}
-              >
-                <Layer
-                  id="route-glow"
-                  type="line"
-                  layout={{ "line-cap": "round", "line-join": "round" }}
-                  paint={{
-                    "line-color": palette.carmine,
-                    "line-width": 10,
-                    "line-blur": 6,
-                    "line-opacity": routeShown ? 0.45 : 0,
-                    "line-opacity-transition": { duration: 600, delay: 0 },
-                  }}
-                />
-                <Layer
-                  id="route-core"
-                  type="line"
-                  layout={{ "line-cap": "round", "line-join": "round" }}
-                  paint={{
-                    "line-color": palette.carmine,
-                    "line-width": 4,
-                    "line-opacity": routeShown ? 1 : 0,
-                    "line-opacity-transition": { duration: 600, delay: 0 },
-                  }}
-                />
-              </GeoJSONSource>
-            )}
-
-            {loc.position && (
-              <UserLayers
-                position={loc.position}
-                accuracyM={loc.accuracyM}
-                heading={heading}
-                quality={quality}
-                isDark={isDark}
-              />
-            )}
+            <NavLayers
+              route={route?.coordinates ?? null}
+              position={loc.position}
+              accuracyM={loc.accuracyM}
+              quality={quality}
+              isDark={isDark}
+              routeShown={routeShown}
+            />
 
             <Marker id="place" lngLat={target} anchor="bottom">
               <PulsingPin name={place.name} />
@@ -293,8 +268,8 @@ export function PlaceMapModal({
               flexDirection: "row",
               alignItems: "center",
               gap: 8,
-              opacity: hudIn(0, 0.6),
-              transform: [{ translateY: hudIn(0, 0.6, -12, 0) }],
+              opacity: hudAnim.topOpacity,
+              transform: [{ translateY: hudAnim.topY }],
             }}
           >
             <Pressable
@@ -351,11 +326,11 @@ export function PlaceMapModal({
               position: "absolute",
               top: insets.top + 64,
               right: 16,
-              opacity: hudIn(0.2, 0.8),
-              transform: [{ scale: hudIn(0.2, 0.8, 0.8, 1) }],
+              opacity: hudAnim.compassOpacity,
+              transform: [{ scale: hudAnim.compassScale }],
             }}
           >
-            <Compass heading={heading} accuracy={headingAccuracy} />
+            <LiveCompass />
           </Animated.View>
 
           {/* Bottom: notice, attribution, floating card + recenter */}
@@ -366,8 +341,8 @@ export function PlaceMapModal({
               left: 16,
               right: 16,
               bottom: insets.bottom + 16,
-              opacity: hudIn(0.4, 1),
-              transform: [{ translateY: hudIn(0.4, 1, 16, 0) }],
+              opacity: hudAnim.bottomOpacity,
+              transform: [{ translateY: hudAnim.bottomY }],
             }}
           >
             {notice && (

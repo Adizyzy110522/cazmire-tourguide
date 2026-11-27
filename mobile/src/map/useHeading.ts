@@ -1,51 +1,91 @@
 import * as Location from "expo-location";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { smoothHeading } from "./heading";
 
-const MIN_UPDATE_MS = 66; // ~15 updates a second is plenty for an arrow and dial
+// One shared compass reading for everything on screen (compass dial, map
+// arrow), so heading updates re-render only those components, and a single
+// sensor subscription serves them all.
 
 type Heading = { heading: number | null; accuracy: number | null };
 const NONE: Heading = { heading: null, accuracy: null };
 
-/**
- * Smoothed compass heading (degrees from north) from the phone's compass
- * sensor; works offline. Stays null if the phone has no heading sensor.
- */
-export function useHeading(active: boolean): Heading {
-  const [state, setState] = useState<Heading>(NONE);
-  const smoothed = useRef<number | null>(null);
-  const lastEmit = useRef(0);
+const TICK_MS = 66; // ~15 updates a second
+const SETTLED_DEG = 1;
 
-  useEffect(() => {
-    if (!active) {
-      smoothed.current = null;
-      setState(NONE);
-      return;
-    }
-    let cancelled = false;
-    let sub: Location.LocationSubscription | null = null;
+let state: Heading = NONE;
+let users = 0;
+let generation = 0;
+let sub: Location.LocationSubscription | null = null;
+let target: number | null = null;
+let accuracy: number | null = null;
+let ticker: ReturnType<typeof setInterval> | null = null;
+const listeners = new Set<() => void>();
 
-    Location.watchHeadingAsync((h) => {
-      if (cancelled) return;
-      const raw = h.trueHeading >= 0 ? h.trueHeading : h.magHeading;
-      if (!(raw >= 0)) return;
-      smoothed.current = smoothHeading(smoothed.current, raw);
-      const now = Date.now();
-      if (now - lastEmit.current < MIN_UPDATE_MS) return;
-      lastEmit.current = now;
-      setState({ heading: smoothed.current, accuracy: h.accuracy ?? null });
+const emit = (next: Heading) => {
+  state = next;
+  listeners.forEach((l) => l());
+};
+
+const angleGap = (a: number, b: number) => Math.abs(((((b - a) % 360) + 540) % 360) - 180);
+
+function stopTicker() {
+  if (ticker) clearInterval(ticker);
+  ticker = null;
+}
+
+/** Ease toward the latest sensor value until settled; the sensor only reports changes > ~2°. */
+function tick() {
+  if (target === null) return stopTicker();
+  const prev = state.heading;
+  let next = smoothHeading(prev, target);
+  if (angleGap(next, target) < SETTLED_DEG) {
+    next = target;
+    stopTicker();
+  }
+  emit({ heading: next, accuracy });
+}
+
+function start() {
+  const gen = ++generation;
+  Location.watchHeadingAsync((h) => {
+    if (gen !== generation) return;
+    const raw = h.trueHeading >= 0 ? h.trueHeading : h.magHeading;
+    if (!(raw >= 0)) return;
+    target = raw;
+    accuracy = h.accuracy ?? null;
+    if (state.heading === null) emit({ heading: raw, accuracy }); // first reading: show at once
+    else if (!ticker) ticker = setInterval(tick, TICK_MS);
+  })
+    .then((s) => {
+      if (gen !== generation || users === 0) s.remove();
+      else sub = s;
     })
-      .then((s) => {
-        if (cancelled) s.remove();
-        else sub = s;
-      })
-      .catch(() => {}); // no sensor: heading stays null
+    .catch(() => {}); // no sensor: heading stays null
+}
 
+function stop() {
+  generation++;
+  sub?.remove();
+  sub = null;
+  stopTicker();
+  target = null;
+  accuracy = null;
+  emit(NONE);
+}
+
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+/** Smoothed compass heading (degrees from north); null without a heading sensor. Works offline. */
+export function useHeading(active: boolean): Heading {
+  useEffect(() => {
+    if (!active) return;
+    if (++users === 1) start();
     return () => {
-      cancelled = true;
-      sub?.remove();
+      if (--users === 0) stop();
     };
   }, [active]);
-
-  return state;
+  return useSyncExternalStore(subscribe, () => (active ? state : NONE));
 }
