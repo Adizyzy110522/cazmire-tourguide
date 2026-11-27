@@ -252,6 +252,7 @@ export function PlaceMapModal({
             <NavLayers
               route={route?.coordinates ?? null}
               position={loc.position}
+              lastKnown={loc.lastKnown}
               accuracyM={loc.accuracyM}
               quality={quality}
               isDark={isDark}

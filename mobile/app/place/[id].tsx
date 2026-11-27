@@ -25,6 +25,7 @@ import {
 import { getPlace, type Place } from "../../src/data/mock";
 import { PlaceMapModal } from "../../src/components/PlaceMapModal";
 import { preloadMapData } from "../../src/map/preload";
+import { warmUpLocation } from "../../src/map/useUserLocation";
 import {
   amenityCatalog,
   typeIcon,
@@ -598,6 +599,8 @@ export default function PlaceScreen() {
 
   // Get the offline map ready before the user taps the location.
   useEffect(() => preloadMapData(), []);
+  // Lock on to GPS early (only if already permitted) so the map opens located.
+  useEffect(() => warmUpLocation(), []);
 
   useEffect(() => {
     Animated.timing(intro, {

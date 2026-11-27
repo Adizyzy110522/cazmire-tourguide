@@ -7,6 +7,7 @@ const mockCamera = { fitBounds: jest.fn(), flyTo: jest.fn() };
 let mockMapProps: Record<string, unknown> = {};
 let mockCameraProps: Record<string, unknown> = {};
 let mockLayers: Record<string, any>[] = [];
+let mockSources: Record<string, string> = {};
 jest.mock("@maplibre/maplibre-react-native", () => {
   const React = require("react");
   const Pass = ({ children }: { children?: unknown }) => children ?? null;
@@ -21,8 +22,10 @@ jest.mock("@maplibre/maplibre-react-native", () => {
       React.useImperativeHandle(ref, () => mockCamera);
       return null;
     }),
-    GeoJSONSource: ({ id, children }: { id: string; children?: unknown }) =>
-      React.createElement(SourceCtx.Provider, { value: id }, children),
+    GeoJSONSource: ({ id, data, children }: { id: string; data: string; children?: unknown }) => {
+      mockSources[id] = data;
+      return React.createElement(SourceCtx.Provider, { value: id }, children);
+    },
     Layer: (p: Record<string, unknown>) => {
       mockLayers.push({ ...p, _source: React.useContext(SourceCtx) ?? p.source });
       return null;
@@ -58,6 +61,7 @@ type Loc = {
   lastFixAt: number | null;
   canAskAgain: boolean;
   retry: () => void;
+  lastKnown?: [number, number] | null;
 };
 let mockLoc: Loc;
 jest.mock("../../map/useUserLocation", () => ({ useUserLocation: () => mockLoc }));
@@ -72,6 +76,7 @@ beforeEach(() => {
   mockMapProps = {};
   mockCameraProps = {};
   mockLayers = [];
+  mockSources = {};
   mockHeading = { heading: null, accuracy: null };
   mockRoute = null;
   mockLoc = { status: "locating", position: null, accuracyM: null, lastFixAt: null, canAskAgain: true, retry: jest.fn() };
@@ -263,4 +268,26 @@ test("route and user marker share one source, route drawn underneath", async () 
   const ids = mockLayers.map((l) => l.id);
   expect(ids.lastIndexOf("route-core")).toBeLessThan(ids.lastIndexOf("user-dot"));
   expect(ids.lastIndexOf("route-glow")).toBeLessThan(ids.lastIndexOf("user-glow"));
+});
+
+test("before the first fix, the phone's last known position shows as a dim dot", async () => {
+  mockLoc = { ...mockLoc, lastKnown: [124.7, 10.2] };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  const nav = JSON.parse(mockSources.nav);
+  expect(nav.features).toContainEqual(
+    expect.objectContaining({ properties: { kind: "lastKnown" }, geometry: { type: "Point", coordinates: [124.7, 10.2] } }),
+  );
+  const dim = mockLayers.filter((l) => l.id === "user-last-known").at(-1)!;
+  expect(dim.paint["circle-opacity"]).toBeLessThan(0.6);
+  // the live dot's layers don't draw it
+  expect(JSON.stringify(mockLayers.filter((l) => l.id === "user-dot").at(-1)!.filter)).toContain("user");
+});
+
+test("once there's a live fix, the last-known dot goes away", async () => {
+  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now(), lastKnown: [124.7, 10.2] };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  const nav = JSON.parse(mockSources.nav);
+  expect(nav.features.some((f: { properties: { kind?: string } }) => f.properties.kind === "lastKnown")).toBe(false);
 });

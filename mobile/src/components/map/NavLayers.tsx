@@ -11,7 +11,8 @@ import { useHeading } from "../../map/useHeading";
 
 const ARROW = require("../../../assets/map/heading-arrow.png");
 const IS_LINE = ["==", ["geometry-type"], "LineString"] as ["==", ["geometry-type"], string];
-const IS_POINT = ["==", ["geometry-type"], "Point"] as ["==", ["geometry-type"], string];
+const IS_USER = ["==", ["get", "kind"], "user"] as ["==", ["get", string], string];
+const IS_LAST_KNOWN = ["==", ["get", "kind"], "lastKnown"] as ["==", ["get", string], string];
 
 // Circle radius (px) that matches `meters` on the ground at every zoom.
 const metersToPixels = (meters: number, lat: number) => {
@@ -32,6 +33,7 @@ const fade = { duration: 600, delay: 0 };
 export const NavLayers = memo(function NavLayers({
   route,
   position,
+  lastKnown,
   accuracyM,
   quality,
   isDark,
@@ -39,6 +41,8 @@ export const NavLayers = memo(function NavLayers({
 }: {
   route: LngLat[] | null;
   position: LngLat | null;
+  /** Shown dimmed until the first live fix. */
+  lastKnown?: LngLat | null;
   accuracyM: number | null;
   quality: GpsQuality;
   isDark: boolean;
@@ -55,10 +59,14 @@ export const NavLayers = memo(function NavLayers({
         type: "FeatureCollection",
         features: [
           ...(route ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: route } }] : []),
-          ...(position ? [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: position } }] : []),
+          ...(position
+            ? [{ type: "Feature", properties: { kind: "user" }, geometry: { type: "Point", coordinates: position } }]
+            : lastKnown
+              ? [{ type: "Feature", properties: { kind: "lastKnown" }, geometry: { type: "Point", coordinates: lastKnown } }]
+              : []),
         ],
       }),
-    [route, position],
+    [route, position, lastKnown],
   );
 
   return (
@@ -91,9 +99,22 @@ export const NavLayers = memo(function NavLayers({
           }}
         />
         <Layer
+          id="user-last-known"
+          type="circle"
+          filter={IS_LAST_KNOWN}
+          paint={{
+            "circle-radius": 7,
+            "circle-color": t.text,
+            "circle-opacity": 0.35,
+            "circle-stroke-color": t.surface,
+            "circle-stroke-width": 2,
+            "circle-stroke-opacity": 0.6,
+          }}
+        />
+        <Layer
           id="user-accuracy"
           type="circle"
-          filter={IS_POINT}
+          filter={IS_USER}
           paint={{
             "circle-radius": metersToPixels(accuracyM ?? 0, position?.[1] ?? 10.35),
             "circle-color": glow,
@@ -106,14 +127,14 @@ export const NavLayers = memo(function NavLayers({
         <Layer
           id="user-glow"
           type="circle"
-          filter={IS_POINT}
+          filter={IS_USER}
           paint={{ "circle-radius": 16, "circle-blur": 0.8, "circle-color": glow, "circle-opacity": 0.55 }}
         />
         {/* always mounted (stable layer order); hidden until a heading arrives */}
         <Layer
           id="user-heading"
           type="symbol"
-          filter={IS_POINT}
+          filter={IS_USER}
           layout={{
             "icon-image": "heading-arrow",
             "icon-size": 0.35,
@@ -128,7 +149,7 @@ export const NavLayers = memo(function NavLayers({
         <Layer
           id="user-dot"
           type="circle"
-          filter={IS_POINT}
+          filter={IS_USER}
           paint={{
             "circle-radius": 7,
             "circle-color": t.text,
