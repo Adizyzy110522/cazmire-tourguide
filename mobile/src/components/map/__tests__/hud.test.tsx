@@ -51,7 +51,7 @@ describe("useNow", () => {
   });
 
   test("no interval while inactive", async () => {
-    const spy = jest.spyOn(global, "setInterval");
+    const spy = jest.spyOn(globalThis, "setInterval");
     await renderHook(() => useNow(false, 1000));
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
