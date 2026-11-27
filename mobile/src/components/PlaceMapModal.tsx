@@ -36,6 +36,7 @@ import { GpsChip } from "./map/GpsChip";
 import { InfoCard } from "./map/InfoCard";
 import { PulsingPin } from "./map/PulsingPin";
 import { NavLayers } from "./map/NavLayers";
+import { HeadingArrow } from "./map/HeadingArrow";
 import { useNow } from "./map/useNow";
 import { useIntro } from "./map/useIntro";
 import { IntroScan } from "./map/IntroScan";
@@ -237,6 +238,8 @@ export function PlaceMapModal({
             attribution={false}
             logo={false}
             compass={false}
+            touchRotate={false}
+            touchPitch={false}
             onDidFinishLoadingStyle={() => setMapReady(true)}
           >
             {/* Intro: roads and coastlines light up neon while the scan passes */}
@@ -283,6 +286,8 @@ export function PlaceMapModal({
               isDark={isDark}
               routeShown={routeShown}
             />
+
+            <HeadingArrow position={loc.position} />
 
             <Marker id="place" lngLat={target} anchor="bottom">
               <PulsingPin name={place.name} />

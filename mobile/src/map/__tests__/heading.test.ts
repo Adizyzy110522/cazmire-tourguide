@@ -25,3 +25,27 @@ test("headingLabel", () => {
   expect(headingLabel(180)).toBe("S 180°");
   expect(headingLabel(null)).toBe("--°");
 });
+
+describe("phoneHeading: where the top edge of the phone points", () => {
+  const { phoneHeading } = require("../heading");
+  const d = Math.PI / 180;
+  const near = (a: number | null, b: number) =>
+    expect(Math.abs(((((a ?? NaN) - b) % 360) + 540) % 360 - 180)).toBeLessThan(0.5);
+
+  // expo-sensors (Android): alpha = −azimuth, beta = −pitch, gamma = roll
+  test("flat, top edge to the north", () => near(phoneHeading(0, 0, 0), 0));
+  test("flat, top edge to the east", () => near(phoneHeading(-90 * d, 0, 0), 90));
+  test("flat, top edge to the southwest", () => near(phoneHeading(-225 * d, 0, 0), 225));
+  test("held upright facing north (screen toward you)", () => near(phoneHeading(0, 90 * d, 0), 0));
+  test("held upright facing west", () => near(phoneHeading(90 * d, 90 * d, 0), 270));
+  test("tilted 45° toward you, facing south", () => near(phoneHeading(180 * d, 45 * d, 0), 180));
+  test("flat but rolled sideways 30°: still the top edge", () => near(phoneHeading(-90 * d, 0, 30 * d), 90));
+});
+
+test("unwrapAngle continues across north instead of jumping back", () => {
+  const { unwrapAngle } = require("../heading");
+  expect(unwrapAngle(350, 10)).toBe(370);
+  expect(unwrapAngle(370, 350)).toBe(350);
+  expect(unwrapAngle(-5, 350)).toBe(-10);
+  expect(unwrapAngle(720, 90)).toBe(810);
+});

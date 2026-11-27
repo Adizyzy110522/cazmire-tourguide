@@ -43,8 +43,15 @@ jest.mock("../../map/tiles", () => ({
 jest.mock("../../map/preload", () => ({ configureMapCache: jest.fn() }));
 let mockGlyphs: () => Promise<string> = () => Promise.resolve("file:///g/{fontstack}/{range}.pbf");
 jest.mock("../../map/glyphs", () => ({ getGlyphsUrl: () => mockGlyphs(), LABEL_FONT: "NotoSansMedium" }));
-let mockHeading: { heading: number | null; accuracy: number | null } = { heading: null, accuracy: null };
-jest.mock("../../map/useHeading", () => ({ useHeading: () => mockHeading }));
+let mockHeading: { heading: number | null } = { heading: null };
+let mockAngle: unknown = null;
+jest.mock("../../map/useHeading", () => ({
+  useHeading: () => {
+    mockAngle ??= new (require("react-native").Animated.Value)(0);
+    (mockAngle as { setValue: (v: number) => void }).setValue(mockHeading.heading ?? 0);
+    return { ...mockHeading, angle: mockAngle };
+  },
+}));
 let mockRoute: { coordinates: [number, number][]; distanceM: number; byRoad: boolean; fail?: "noRoad" | "noConnection" } | null = null;
 jest.mock("../../map/useRoute", () => ({
   useRoute: (from: [number, number] | null, to: [number, number]) =>
@@ -77,7 +84,7 @@ beforeEach(() => {
   mockCameraProps = {};
   mockLayers = [];
   mockSources = {};
-  mockHeading = { heading: null, accuracy: null };
+  mockHeading = { heading: null };
   mockRoute = null;
   mockLoc = { status: "locating", position: null, accuracyM: null, lastFixAt: null, canAskAgain: true, retry: jest.fn() };
 });
@@ -203,18 +210,25 @@ test("heading arrow hidden until a heading is known", async () => {
   mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
-  expect(mockLayers.filter((l) => l.id === "user-heading").at(-1)?.paint?.["icon-opacity"]).toBe(0);
+  expect(screen.queryByTestId("heading-arrow")).toBeNull();
   expect(layerIds()).toContain("user-glow");
   expect(screen.getByText("--°")).toBeTruthy();
 });
 
-test("heading arrow rotates with the heading", async () => {
-  mockHeading = { heading: 90, accuracy: 3 };
+test("heading arrow: a separate chevron that turns with the phone's top edge", async () => {
+  mockHeading = { heading: 90 };
   mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
-  const arrow = mockLayers.filter((l) => l.id === "user-heading").at(-1);
-  expect(arrow?.layout?.["icon-rotate"]).toBe(90);
+  const arrow = screen.getByTestId("heading-arrow");
+  expect(arrow.props.style.transform).toEqual([{ rotate: "90deg" }]);
+  expect(layerIds()).not.toContain("user-heading"); // no longer a map symbol
+});
+
+test("map stays north-up (no rotate or tilt gestures), so the arrow needs no bearing math", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(mockMapProps).toMatchObject({ touchRotate: false, touchPitch: false });
 });
 
 test("card shows the road distance when routed by road", async () => {

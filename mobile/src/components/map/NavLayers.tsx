@@ -1,15 +1,13 @@
 import { memo, useMemo } from "react";
-import { GeoJSONSource, Images, Layer } from "@maplibre/maplibre-react-native";
+import { GeoJSONSource, Layer } from "@maplibre/maplibre-react-native";
 import { palette, useTheme } from "../../theme/brand";
 import { gpsColor, type GpsQuality } from "../../map/gps";
 import type { LngLat } from "../../map/geo";
-import { useHeading } from "../../map/useHeading";
 
 // The route line and the user's marker, drawn by the map engine from ONE
 // always-mounted source, so the route is always under the marker (layers
 // within a source keep their order, even after a style switch).
 
-const ARROW = require("../../../assets/map/heading-arrow.png");
 const IS_LINE = ["==", ["geometry-type"], "LineString"] as ["==", ["geometry-type"], string];
 const IS_USER = ["==", ["get", "kind"], "user"] as ["==", ["get", string], string];
 const IS_LAST_KNOWN = ["==", ["get", "kind"], "lastKnown"] as ["==", ["get", string], string];
@@ -49,10 +47,9 @@ export const NavLayers = memo(function NavLayers({
   routeShown: boolean;
 }) {
   const t = useTheme();
-  const { heading } = useHeading(true);
   const glow = gpsColor(quality, isDark);
 
-  // Serialized here (memoized) so heading-only re-renders don't re-send the data.
+  // Serialized here (memoized) so unrelated re-renders don't re-send the data.
   const data = useMemo(
     () =>
       JSON.stringify({
@@ -71,7 +68,6 @@ export const NavLayers = memo(function NavLayers({
 
   return (
     <>
-      <Images images={{ "heading-arrow": ARROW }} />
       <GeoJSONSource id="nav" data={data}>
         <Layer
           id="route-glow"
@@ -129,22 +125,6 @@ export const NavLayers = memo(function NavLayers({
           type="circle"
           filter={IS_USER}
           paint={{ "circle-radius": 16, "circle-blur": 0.8, "circle-color": glow, "circle-opacity": 0.55 }}
-        />
-        {/* always mounted (stable layer order); hidden until a heading arrives */}
-        <Layer
-          id="user-heading"
-          type="symbol"
-          filter={IS_USER}
-          layout={{
-            "icon-image": "heading-arrow",
-            "icon-size": 0.35,
-            "icon-rotate": heading ?? 0,
-            "icon-rotation-alignment": "map",
-            "icon-allow-overlap": true,
-            "icon-ignore-placement": true,
-            "icon-offset": [0, -40],
-          }}
-          paint={{ "icon-opacity": heading === null ? 0 : 1 }}
         />
         <Layer
           id="user-dot"

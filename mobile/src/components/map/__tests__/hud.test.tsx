@@ -1,5 +1,5 @@
 import { act, render, renderHook, screen } from "@testing-library/react-native";
-import { Text } from "react-native";
+import { Animated, Text } from "react-native";
 import { Compass } from "../Compass";
 import { GpsChip } from "../GpsChip";
 import { InfoCard } from "../InfoCard";
@@ -16,18 +16,39 @@ test("GpsChip failed copy", async () => {
 });
 
 test("Compass without heading shows --°", async () => {
-  await render(<Compass heading={null} accuracy={null} />);
+  await render(<Compass heading={null} angle={new Animated.Value(0)} />);
   expect(screen.getByText("--°")).toBeTruthy();
 });
 
-test("Compass low accuracy shows Calibrate", async () => {
-  await render(<Compass heading={47} accuracy={0} />);
-  expect(screen.getByText("Calibrate")).toBeTruthy();
+test("Compass shows heading label", async () => {
+  await render(<Compass heading={47} angle={new Animated.Value(47)} />);
+  expect(screen.getByText("NE 47°")).toBeTruthy();
 });
 
-test("Compass shows heading label", async () => {
-  await render(<Compass heading={47} accuracy={3} />);
-  expect(screen.getByText("NE 47°")).toBeTruthy();
+test("Compass dial turns opposite the heading (N stays on north), unwrapped", async () => {
+  await render(<Compass heading={10} angle={new Animated.Value(370)} />);
+  expect(screen.getByTestId("compass-dial").props.style.transform).toEqual([{ rotate: "-370deg" }]);
+});
+
+test("Compass is outline-only and every part is centred on the ring", async () => {
+  await render(<Compass heading={0} angle={new Animated.Value(0)} />);
+  const svg = screen.getByTestId("compass-svg");
+  const size = svg.props.width;
+  type Node = { props?: Record<string, unknown>; children?: (Node | string)[] | null };
+  const circles: Node[] = [];
+  const walk = (n: Node | Node[] | string | null) => {
+    if (!n || typeof n === "string") return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    if (n.props?.r !== undefined && n.props?.cx !== undefined) circles.push(n);
+    (n.children ?? []).forEach(walk);
+  };
+  walk(screen.toJSON() as Node);
+  expect(circles.length).toBeGreaterThan(0);
+  for (const c of circles) {
+    expect(Number(c.props!.cx)).toBe(size / 2);
+    expect(Number(c.props!.cy)).toBe(size / 2);
+    expect(JSON.stringify(c.props!.fill ?? null)).not.toMatch(/payload":[1-9]/); // no filled disc
+  }
 });
 
 test("InfoCard shows title, line and actions", async () => {

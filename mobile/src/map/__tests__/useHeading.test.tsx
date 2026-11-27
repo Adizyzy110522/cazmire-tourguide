@@ -1,37 +1,56 @@
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import * as Location from "expo-location";
+import { DeviceMotion } from "expo-sensors";
 import { useHeading } from "../useHeading";
 
 jest.mock("expo-location", () => ({ watchHeadingAsync: jest.fn() }));
+jest.mock("expo-sensors", () => ({
+  DeviceMotion: { isAvailableAsync: jest.fn(), setUpdateInterval: jest.fn(), addListener: jest.fn() },
+}));
 
 const L = Location as jest.Mocked<typeof Location>;
-let fire: (h: unknown) => void;
-const remove = jest.fn();
+const M = DeviceMotion as jest.Mocked<typeof DeviceMotion>;
+let fireLoc: (h: unknown) => void;
+let fireMotion: (m: unknown) => void;
+const removeLoc = jest.fn();
+const removeMotion = jest.fn();
+const d = Math.PI / 180;
+const flat = (heading: number) => ({ rotation: { alpha: -heading * d, beta: 0, gamma: 0 } });
+// the animated angle's current value
+const angleOf = (v: unknown) => (v as { __getValue: () => number }).__getValue();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  M.isAvailableAsync.mockResolvedValue(true);
+  M.addListener.mockImplementation((cb) => {
+    fireMotion = cb as (m: unknown) => void;
+    return { remove: removeMotion } as never;
+  });
   L.watchHeadingAsync.mockImplementation(async (cb) => {
-    fire = cb as (h: unknown) => void;
-    return { remove };
+    fireLoc = cb as (h: unknown) => void;
+    return { remove: removeLoc };
   });
 });
 
-test("uses trueHeading when available", async () => {
+test("reads the phone's fused rotation sensor at display rate", async () => {
+  const { result } = await renderHook(() => useHeading(true));
+  await waitFor(() => expect(M.addListener).toHaveBeenCalled());
+  expect(M.setUpdateInterval).toHaveBeenCalledWith(16);
+  await act(async () => fireMotion(flat(90)));
+  expect(result.current.heading).toBe(90);
+  expect(L.watchHeadingAsync).not.toHaveBeenCalled();
+});
+
+test("falls back to the compass heading when there's no rotation sensor", async () => {
+  M.isAvailableAsync.mockResolvedValue(false);
   const { result } = await renderHook(() => useHeading(true));
   await waitFor(() => expect(L.watchHeadingAsync).toHaveBeenCalled());
-  await act(async () => fire({ trueHeading: 80, magHeading: 70, accuracy: 3 }));
+  await act(async () => fireLoc({ trueHeading: 80, magHeading: 70, accuracy: 3 }));
   expect(result.current.heading).toBe(80);
-  expect(result.current.accuracy).toBe(3);
 });
 
-test("falls back to magHeading when trueHeading is -1", async () => {
-  const { result } = await renderHook(() => useHeading(true));
-  await waitFor(() => expect(L.watchHeadingAsync).toHaveBeenCalled());
-  await act(async () => fire({ trueHeading: -1, magHeading: 70, accuracy: 2 }));
-  expect(result.current.heading).toBe(70);
-});
-
-test("heading stays null when the watch rejects", async () => {
+test("heading stays null with no sensor at all", async () => {
+  M.isAvailableAsync.mockResolvedValue(false);
   L.watchHeadingAsync.mockRejectedValue(new Error("no sensor"));
   const { result } = await renderHook(() => useHeading(true));
   await waitFor(() => expect(L.watchHeadingAsync).toHaveBeenCalled());
@@ -40,33 +59,72 @@ test("heading stays null when the watch rejects", async () => {
 
 test("inactive does not subscribe", async () => {
   const { result } = await renderHook(() => useHeading(false));
-  expect(L.watchHeadingAsync).not.toHaveBeenCalled();
+  await act(async () => {});
+  expect(M.addListener).not.toHaveBeenCalled();
   expect(result.current.heading).toBeNull();
 });
 
 test("unmount removes the subscription", async () => {
   const { unmount } = await renderHook(() => useHeading(true));
-  await waitFor(() => expect(L.watchHeadingAsync).toHaveBeenCalled());
-  await act(async () => {});
+  await waitFor(() => expect(M.addListener).toHaveBeenCalled());
   await unmount();
-  expect(remove).toHaveBeenCalledTimes(1);
+  expect(removeMotion).toHaveBeenCalledTimes(1);
 });
 
-describe("settling and sharing", () => {
+describe("smoothing", () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  test("keeps easing to the final heading after events stop", async () => {
-    const { result } = await renderHook(() => useHeading(true));
+  const start = async () => {
+    const hook = await renderHook(() => useHeading(true));
     await act(async () => {});
-    await act(async () => fire({ trueHeading: 0, magHeading: 0, accuracy: 3 }));
-    await act(async () => fire({ trueHeading: 30, magHeading: 30, accuracy: 3 }));
-    await act(async () => fire({ trueHeading: 60, magHeading: 60, accuracy: 3 }));
-    await act(async () => fire({ trueHeading: 90, magHeading: 90, accuracy: 3 }));
-    await act(async () => {
-      jest.advanceTimersByTime(3000);
+    return hook;
+  };
+  const advance = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
     });
+
+  test("eases to the latest reading and settles on it", async () => {
+    const { result } = await start();
+    await act(async () => fireMotion(flat(0)));
+    await act(async () => fireMotion(flat(90)));
+    await advance(1000);
+    expect(Math.abs(angleOf(result.current.angle) - 90)).toBeLessThan(0.5);
     expect(Math.abs((result.current.heading ?? 0) - 90)).toBeLessThan(1);
+  });
+
+  test("responds within a few frames (not 15 updates a second)", async () => {
+    const { result } = await start();
+    await act(async () => fireMotion(flat(0)));
+    await act(async () => fireMotion(flat(60)));
+    await advance(100);
+    expect(angleOf(result.current.angle)).toBeGreaterThan(45);
+  });
+
+  test("crossing north turns the short way (angle keeps going, no spin back)", async () => {
+    const { result } = await start();
+    await act(async () => fireMotion(flat(350)));
+    await act(async () => fireMotion(flat(10)));
+    await advance(1000);
+    expect(Math.abs(angleOf(result.current.angle) - 370)).toBeLessThan(0.5);
+    expect(Math.abs((result.current.heading ?? 0) - 10)).toBeLessThan(1);
+  });
+
+  test("React updates (the label) are throttled to 10 a second", async () => {
+    let renders = 0;
+    await renderHook(() => {
+      renders++;
+      return useHeading(true);
+    });
+    await act(async () => {});
+    await act(async () => fireMotion(flat(0)));
+    const before = renders;
+    for (let i = 1; i <= 30; i++) {
+      await act(async () => fireMotion(flat(i * 3)));
+      await advance(16); // 30 sensor events over ~0.5 s
+    }
+    expect(renders - before).toBeLessThanOrEqual(7);
   });
 
   test("two users share one sensor subscription", async () => {
@@ -75,6 +133,6 @@ describe("settling and sharing", () => {
       useHeading(true);
     });
     await act(async () => {});
-    expect(L.watchHeadingAsync).toHaveBeenCalledTimes(1);
+    expect(M.addListener).toHaveBeenCalledTimes(1);
   });
 });

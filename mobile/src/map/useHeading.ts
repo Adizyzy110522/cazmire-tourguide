@@ -1,75 +1,121 @@
 import * as Location from "expo-location";
+import { DeviceMotion } from "expo-sensors";
 import { useEffect, useSyncExternalStore } from "react";
-import { smoothHeading } from "./heading";
+import { Animated } from "react-native";
+import { phoneHeading, unwrapAngle } from "./heading";
 
-// One shared compass reading for everything on screen (compass dial, map
-// arrow), so heading updates re-render only those components, and a single
-// sensor subscription serves them all.
+// One shared heading for everything on screen (compass dial, map arrow).
+//
+// Source: the phone's fused rotation sensor (gyroscope + accelerometer +
+// magnetometer) at ~60 Hz, turned into the direction of the phone's top edge
+// (see phoneHeading). Without it, expo-location's compass heading.
+//
+// Output: `angle`, an Animated.Value (smoothed, unwrapped degrees) that the
+// dial and arrow turn with at display rate without any React render; and
+// `heading` (0–360) as React state for labels, at most 10 times a second.
 
-type Heading = { heading: number | null; accuracy: number | null };
-const NONE: Heading = { heading: null, accuracy: null };
+const SENSOR_INTERVAL_MS = 16;
+const SMOOTH_TAU_MS = 60; // time constant of the exponential smoothing
+const SETTLED_DEG = 0.1;
+const LABEL_EVERY_MS = 100;
 
-const TICK_MS = 66; // ~15 updates a second
-const SETTLED_DEG = 1;
+type Heading = { heading: number | null };
+const NONE: Heading = { heading: null };
 
+const angle = new Animated.Value(0);
 let state: Heading = NONE;
 let users = 0;
 let generation = 0;
-let sub: Location.LocationSubscription | null = null;
-let target: number | null = null;
-let accuracy: number | null = null;
-let ticker: ReturnType<typeof setInterval> | null = null;
+let remove: (() => void) | null = null;
+let target: number | null = null; // unwrapped
+let smoothed: number | null = null; // unwrapped
+let lastFrame = 0;
+let lastLabelAt = 0;
+let frame: ReturnType<typeof requestAnimationFrame> | null = null;
 const listeners = new Set<() => void>();
 
-const emit = (next: Heading) => {
+const norm = (deg: number) => ((deg % 360) + 360) % 360;
+
+function emit(next: Heading) {
   state = next;
   listeners.forEach((l) => l());
-};
-
-const angleGap = (a: number, b: number) => Math.abs(((((b - a) % 360) + 540) % 360) - 180);
-
-function stopTicker() {
-  if (ticker) clearInterval(ticker);
-  ticker = null;
 }
 
-/** Ease toward the latest sensor value until settled; the sensor only reports changes > ~2°. */
-function tick() {
-  if (target === null) return stopTicker();
-  const prev = state.heading;
-  let next = smoothHeading(prev, target);
-  if (angleGap(next, target) < SETTLED_DEG) {
-    next = target;
-    stopTicker();
+function label(force: boolean) {
+  if (smoothed === null) return;
+  const now = Date.now();
+  if (!force && now - lastLabelAt < LABEL_EVERY_MS) return;
+  lastLabelAt = now;
+  emit({ heading: norm(smoothed) });
+}
+
+function step() {
+  frame = null;
+  if (target === null || smoothed === null) return;
+  const now = Date.now();
+  const dt = Math.min(100, Math.max(1, now - lastFrame));
+  lastFrame = now;
+  smoothed += (target - smoothed) * (1 - Math.exp(-dt / SMOOTH_TAU_MS));
+  const settled = Math.abs(target - smoothed) < SETTLED_DEG;
+  if (settled) smoothed = target;
+  angle.setValue(smoothed);
+  label(settled);
+  if (!settled) frame = requestAnimationFrame(step);
+}
+
+function onReading(deg: number) {
+  if (smoothed === null) {
+    // first reading: show at once
+    smoothed = target = deg;
+    angle.setValue(deg);
+    label(true);
+    return;
   }
-  emit({ heading: next, accuracy });
+  target = unwrapAngle(target ?? smoothed, deg);
+  if (frame === null) {
+    lastFrame = Date.now();
+    frame = requestAnimationFrame(step);
+  }
 }
 
-function start() {
+async function start() {
   const gen = ++generation;
+  const live = () => gen === generation && users > 0;
+  try {
+    if (await DeviceMotion.isAvailableAsync()) {
+      if (!live()) return;
+      DeviceMotion.setUpdateInterval(SENSOR_INTERVAL_MS);
+      const sub = DeviceMotion.addListener((m) => {
+        if (gen !== generation || !m.rotation) return;
+        const deg = phoneHeading(m.rotation.alpha, m.rotation.beta, m.rotation.gamma);
+        if (deg !== null) onReading(deg);
+      });
+      remove = () => sub.remove();
+      return;
+    }
+  } catch {
+    // fall through to the compass
+  }
+  if (!live()) return;
   Location.watchHeadingAsync((h) => {
     if (gen !== generation) return;
     const raw = h.trueHeading >= 0 ? h.trueHeading : h.magHeading;
-    if (!(raw >= 0)) return;
-    target = raw;
-    accuracy = h.accuracy ?? null;
-    if (state.heading === null) emit({ heading: raw, accuracy }); // first reading: show at once
-    else if (!ticker) ticker = setInterval(tick, TICK_MS);
+    if (raw >= 0) onReading(raw);
   })
     .then((s) => {
-      if (gen !== generation || users === 0) s.remove();
-      else sub = s;
+      if (!live()) s.remove();
+      else remove = () => s.remove();
     })
     .catch(() => {}); // no sensor: heading stays null
 }
 
 function stop() {
   generation++;
-  sub?.remove();
-  sub = null;
-  stopTicker();
-  target = null;
-  accuracy = null;
+  remove?.();
+  remove = null;
+  if (frame !== null) cancelAnimationFrame(frame);
+  frame = null;
+  target = smoothed = null;
   emit(NONE);
 }
 
@@ -78,8 +124,8 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
-/** Smoothed compass heading (degrees from north); null without a heading sensor. Works offline. */
-export function useHeading(active: boolean): Heading {
+/** Shared heading (degrees from north, null without a sensor) and its animated angle. Works offline. */
+export function useHeading(active: boolean): Heading & { angle: Animated.Value } {
   useEffect(() => {
     if (!active) return;
     if (++users === 1) start();
@@ -87,5 +133,6 @@ export function useHeading(active: boolean): Heading {
       if (--users === 0) stop();
     };
   }, [active]);
-  return useSyncExternalStore(subscribe, () => (active ? state : NONE));
+  const s = useSyncExternalStore(subscribe, () => (active ? state : NONE));
+  return { ...s, angle };
 }
