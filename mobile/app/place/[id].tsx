@@ -23,6 +23,7 @@ import {
   useTheme,
 } from "../../src/theme/brand";
 import { getPlace, type Place } from "../../src/data/mock";
+import { PlaceMapModal } from "../../src/components/PlaceMapModal";
 import {
   amenityCatalog,
   typeIcon,
@@ -299,6 +300,7 @@ function DetailsList({
 }) {
   const t = useTheme();
   const { location: loc, contact } = place;
+  const [mapOpen, setMapOpen] = useState(false);
   const tile = (width - 3 * 8) / 4;
 
   const sections: {
@@ -332,11 +334,8 @@ function DetailsList({
             {loc.landmark}
           </Text>
           <Pressable
-            onPress={() =>
-              openUrl(
-                `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}`,
-              )
-            }
+            onPress={() => setMapOpen(true)}
+            accessibilityLabel="Open map with directions"
             hitSlop={8}
             style={{
               flexDirection: "row",
@@ -353,12 +352,13 @@ function DetailsList({
             >
               {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}
             </Text>
-            <Feather
-              name="arrow-up-right"
-              size={16}
-              color={t.accentOnSurface}
-            />
+            <Feather name="map" size={16} color={t.accentOnSurface} />
           </Pressable>
+          <PlaceMapModal
+            visible={mapOpen}
+            onClose={() => setMapOpen(false)}
+            place={place}
+          />
         </View>
       ),
     },
