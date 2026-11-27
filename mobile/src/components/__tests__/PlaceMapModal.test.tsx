@@ -40,7 +40,7 @@ jest.mock("../../map/tiles", () => ({
 jest.mock("../../map/preload", () => ({ configureMapCache: jest.fn() }));
 let mockHeading: { heading: number | null; accuracy: number | null } = { heading: null, accuracy: null };
 jest.mock("../../map/useHeading", () => ({ useHeading: () => mockHeading }));
-let mockRoute: { coordinates: [number, number][]; distanceM: number; byRoad: boolean } | null = null;
+let mockRoute: { coordinates: [number, number][]; distanceM: number; byRoad: boolean; fail?: "noRoad" | "noConnection" } | null = null;
 jest.mock("../../map/useRoute", () => ({
   useRoute: (from: [number, number] | null, to: [number, number]) =>
     mockRoute ?? (from ? { coordinates: [from, to], distanceM: 1000, byRoad: false } : null),
@@ -155,8 +155,8 @@ test("camera is limited to the offline area", async () => {
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   expect(mockCameraProps).toMatchObject({
-    maxBounds: [124.65, 10.15, 124.95, 10.55],
-    minZoom: 10,
+    maxBounds: [124.0, 9.9, 126.1, 12.65],
+    minZoom: 7,
     maxZoom: 18,
   });
 });
@@ -205,6 +205,14 @@ test("card says straight line when no road is nearby", async () => {
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   expect(screen.getByText("4.9 km · No road nearby · straight line")).toBeTruthy();
+});
+
+test("card says when the place has no road connection (e.g. an island)", async () => {
+  mockLoc = { ...mockLoc, status: "ready", position: [124.75, 10.37], accuracyM: 10, lastFixAt: Date.now() };
+  mockRoute = { coordinates: [[124.75, 10.37], [124.79, 10.35]], distanceM: 4900, byRoad: false, fail: "noConnection" };
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  expect(screen.getByText("4.9 km · No road connection · straight line")).toBeTruthy();
 });
 
 test("tap skips the intro and leaves the HUD", async () => {

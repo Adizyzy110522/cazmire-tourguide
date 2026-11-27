@@ -1,18 +1,18 @@
-// Builds the offline road graph (assets/map/leyte-roads.bin) from an
+// Builds the offline road graph (assets/map/region8-roads.bin) from an
 // OpenStreetMap extract, keeping routable roads inside the app's area.
 //
 //   1. Download https://download.geofabrik.de/asia/philippines-latest.osm.pbf
-//   2. node scripts/build-road-graph.mjs <philippines-latest.osm.pbf> assets/map/leyte-roads.bin
+//   2. node scripts/build-road-graph.mjs <philippines-latest.osm.pbf> assets/map/region8-roads.bin
 //
 // Map data © OpenStreetMap contributors (ODbL).
 import { createReadStream, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { buildGraph, encodeGraph, highwayClass, largestComponent } from "../src/map/graph/format.ts";
+import { buildGraph, encodeGraph, highwayClass, keepComponents } from "../src/map/graph/format.ts";
 
 const require = createRequire(import.meta.url);
 const osmPbf = require("osm-pbf-parser");
 
-const [input, output = "assets/map/leyte-roads.bin"] = process.argv.slice(2);
+const [input, output = "assets/map/region8-roads.bin"] = process.argv.slice(2);
 if (!input) {
   console.error("usage: node scripts/build-road-graph.mjs <extract.osm.pbf> [out.bin]");
   process.exit(1);
@@ -20,7 +20,8 @@ if (!input) {
 
 // Offline area plus a small margin so roads at the edge stay connected.
 const M = 0.01;
-const [W, S, E, N] = [124.65 - M, 10.15 - M, 124.95 + M, 10.55 + M];
+// Region 8 box (src/map/bounds.ts REGION_BOUNDS)
+const [W, S, E, N] = [124.0 - M, 9.9 - M, 126.1 + M, 12.65 + M];
 const inBox = (lon, lat) => lon >= W && lon <= E && lat >= S && lat <= N;
 
 const nodes = new Map(); // OSM node id -> [lon, lat] (inside the box only)
@@ -67,9 +68,10 @@ console.log(
 console.log(`kept ${nodes.size.toLocaleString()} nodes in the area, ${ways.length.toLocaleString()} road pieces`);
 
 const full = buildGraph(ways);
-// Drop road fragments that are not connected to the main network.
-const graph = largestComponent(full);
-console.log(`kept the main network: ${graph.nodeLng.length.toLocaleString()} of ${full.nodeLng.length.toLocaleString()} nodes`);
+// Drop small fragments; keep every real network (islands without bridges have their own).
+const MIN_NETWORK_NODES = 500;
+const graph = keepComponents(full, MIN_NETWORK_NODES);
+console.log(`kept networks of ${MIN_NETWORK_NODES}+ nodes: ${graph.nodeLng.length.toLocaleString()} of ${full.nodeLng.length.toLocaleString()} nodes`);
 const bytes = encodeGraph(graph);
 writeFileSync(output, bytes);
 console.log(

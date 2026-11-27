@@ -190,12 +190,18 @@ export function decodeGraph(bytes: Uint8Array): RoadGraph {
   return g;
 }
 
+/** Keep only the largest connected road network. */
+export function largestComponent(g: RoadGraph): RoadGraph {
+  return keepComponents(g, 0, true);
+}
+
 /**
- * Keep only the largest connected road network. OSM often has short roads
+ * Keep every connected road network with at least `minNodes` nodes (islands
+ * with their own roads), dropping small fragments. OSM often has short roads
  * that don't share a node with the network; snapping onto one would make
  * every route from there fail.
  */
-export function largestComponent(g: RoadGraph): RoadGraph {
+export function keepComponents(g: RoadGraph, minNodes: number, onlyLargest = false): RoadGraph {
   const n = g.nodeLng.length;
   const m = g.edgeFrom.length;
   // union-find over edges
@@ -218,12 +224,16 @@ export function largestComponent(g: RoadGraph): RoadGraph {
   let root = -1;
   let best = -1;
   for (const [r, s] of size) if (s > best) [root, best] = [r, s];
+  const keep = (i: number) => {
+    const r = find(i);
+    return onlyLargest ? r === root : (size.get(r) ?? 0) >= minNodes;
+  };
 
   const newIndex = new Int32Array(n).fill(-1);
   const nLng: number[] = [];
   const nLat: number[] = [];
   for (let i = 0; i < n; i++)
-    if (find(i) === root) {
+    if (keep(i)) {
       newIndex[i] = nLng.length;
       nLng.push(g.nodeLng[i]);
       nLat.push(g.nodeLat[i]);

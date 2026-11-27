@@ -98,3 +98,24 @@ test("largestComponent drops road fragments not connected to the main network", 
   }
   expect(main.geomLng.length).toBe(8); // 4 two-point edges
 });
+
+test("keepComponents keeps every network with at least minNodes nodes", () => {
+  const { keepComponents } = require("../graph/format");
+  const shift = (w: Way, d: number, idOff: number): Way => ({
+    ...w,
+    nodeIds: w.nodeIds.map((i) => i + idOff),
+    coords: w.coords.map(([x, y]) => [x + d, y] as [number, number]),
+  });
+  const g = buildGraph([
+    ...plus,
+    ...plus.map((w) => shift(w, 0.5, 100)), // a second 5-node network (another island)
+    { cls: 2, nodeIds: [90, 91], coords: [[124.9, 10.4], [124.901, 10.4]] }, // 2-node fragment
+  ]);
+  const kept = keepComponents(g, 5);
+  expect(kept.nodeLng.length).toBe(10);
+  expect(kept.edgeFrom.length).toBe(8);
+  for (let e = 0; e < kept.edgeFrom.length; e++) {
+    const s = kept.edgeGeomStart[e];
+    expect([kept.geomLng[s], kept.geomLat[s]]).toEqual([kept.nodeLng[kept.edgeFrom[e]], kept.nodeLat[kept.edgeFrom[e]]]);
+  }
+});
