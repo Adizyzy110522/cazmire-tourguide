@@ -26,7 +26,9 @@ import { buildMapStyle, ESRI_ATTRIBUTION, OSM_ATTRIBUTION, type MapMode } from "
 import { getOfflineTilesUrl } from "../map/tiles";
 import { getGlyphsUrl } from "../map/glyphs";
 import { useUserLocation } from "../map/useUserLocation";
-import { gpsQuality, gpsStatus } from "../map/gps";
+import { gpsQuality, gpsStatus, type GpsStatus } from "../map/gps";
+import { nextGpsTip } from "../map/gpsTip";
+import { GpsTip } from "./map/GpsTip";
 import { MAX_ZOOM, MIN_ZOOM, OFFLINE_BOUNDS } from "../map/bounds";
 import { configureMapCache } from "../map/preload";
 import { LiveCompass } from "./map/Compass";
@@ -92,6 +94,9 @@ export function PlaceMapModal({
   const [tilesUrl, setTilesUrl] = useState<string | null>(null);
   const [glyphsUrl, setGlyphsUrl] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [tip, setTip] = useState<{ text: string; ms: number } | null>(null);
+  const tipPrev = useRef<GpsStatus | null>(null);
+  const tipLastWeakAt = useRef<number | null>(null);
   // The native camera drops commands sent before the style has loaded.
   const [mapReady, setMapReady] = useState(false);
 
@@ -118,6 +123,9 @@ export function PlaceMapModal({
       setMapReady(false);
       setMode("map");
       setNotice(null);
+      setTip(null);
+      tipPrev.current = null;
+      tipLastWeakAt.current = null;
       return;
     }
     activeSince.current = Date.now();
@@ -135,6 +143,23 @@ export function PlaceMapModal({
       live = false;
     };
   }, [visible]);
+
+  // GPS tooltip on status changes, once the intro is over.
+  useEffect(() => {
+    if (!visible || intro.phase !== "done") return;
+    const now = Date.now();
+    const next = nextGpsTip(tipPrev.current, status, tipLastWeakAt.current, now);
+    tipPrev.current = status;
+    if (!next) return;
+    if (next.weak) tipLastWeakAt.current = now;
+    setTip(next);
+  }, [visible, status, intro.phase]);
+
+  useEffect(() => {
+    if (!tip) return;
+    const id = setTimeout(() => setTip(null), tip.ms);
+    return () => clearTimeout(id);
+  }, [tip]);
 
   // Short-lived notices (e.g. satellite with no signal).
   useEffect(() => {
@@ -329,6 +354,14 @@ export function PlaceMapModal({
               })}
             </View>
           </Animated.View>
+
+          {/* Under the GPS chip: tooltip */}
+          <View
+            pointerEvents="none"
+            style={{ position: "absolute", top: insets.top + 52, left: 64, right: 96 }}
+          >
+            <GpsTip text={tip?.text ?? null} />
+          </View>
 
           {/* Compass under the toggle */}
           <Animated.View

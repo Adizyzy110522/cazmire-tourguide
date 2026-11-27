@@ -291,3 +291,43 @@ test("once there's a live fix, the last-known dot goes away", async () => {
   const nav = JSON.parse(mockSources.nav);
   expect(nav.features.some((f: { properties: { kind?: string } }) => f.properties.kind === "lastKnown")).toBe(false);
 });
+
+describe("GPS tooltip", () => {
+  const good = () => ({ ...mockLoc, status: "ready" as const, position: [124.75, 10.37] as [number, number], accuracyM: 8, lastFixAt: Date.now() });
+  const weak = () => ({ ...good(), accuracyM: 80 });
+
+  test("not shown during the intro", async () => {
+    mockLoc = good();
+    await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+    await flush();
+    expect(screen.queryByText("Nadetect na ka, dawg")).toBeNull();
+  });
+
+  test("after the intro: 'detected' when the signal is good, then it goes away", async () => {
+    jest.useFakeTimers();
+    try {
+      mockLoc = good();
+      await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+      await fireEvent.press(screen.getByTestId("intro-scan"));
+      expect(screen.getByText("Nadetect na ka, dawg")).toBeTruthy();
+      await act(async () => {
+        jest.advanceTimersByTime(3100); // shown for 3 s...
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(1000); // ...then fades out
+      });
+      expect(screen.queryByText("Nadetect na ka, dawg")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("signal turns weak: 'move somewhere open'", async () => {
+    mockLoc = good();
+    const ui = await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+    await fireEvent.press(screen.getByTestId("intro-scan"));
+    mockLoc = weak();
+    await ui.rerender(<PlaceMapModal visible onClose={() => {}} place={place} />);
+    expect(screen.getByText("Balhin ug laing lugar nga hawan bai")).toBeTruthy();
+  });
+});
