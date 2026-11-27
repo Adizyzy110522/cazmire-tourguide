@@ -38,6 +38,8 @@ jest.mock("../../map/tiles", () => ({
   getOfflineTilesUrl: () => Promise.resolve("pmtiles://test"),
 }));
 jest.mock("../../map/preload", () => ({ configureMapCache: jest.fn() }));
+let mockGlyphs: () => Promise<string> = () => Promise.resolve("file:///g/{fontstack}/{range}.pbf");
+jest.mock("../../map/glyphs", () => ({ getGlyphsUrl: () => mockGlyphs(), LABEL_FONT: "NotoSansMedium" }));
 let mockHeading: { heading: number | null; accuracy: number | null } = { heading: null, accuracy: null };
 jest.mock("../../map/useHeading", () => ({ useHeading: () => mockHeading }));
 let mockRoute: { coordinates: [number, number][]; distanceM: number; byRoad: boolean; fail?: "noRoad" | "noConnection" } | null = null;
@@ -149,6 +151,25 @@ test("HUD shows LOCATED with a good fresh fix", async () => {
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   expect(screen.getByText("GPS · LOCATED")).toBeTruthy();
+});
+
+test("map style carries the label font when it loaded", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  const style = mockMapProps.mapStyle as { glyphs?: string; layers: { id: string }[] };
+  expect(style.glyphs).toBe("file:///g/{fontstack}/{range}.pbf");
+  expect(style.layers.some((l) => l.id === "places-towns")).toBe(true);
+});
+
+test("if the label font fails, the map still shows (without labels)", async () => {
+  mockGlyphs = () => Promise.reject(new Error("copy failed"));
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  const style = mockMapProps.mapStyle as { glyphs?: string; layers: { id: string }[] };
+  expect(style).toBeTruthy();
+  expect(style.glyphs).toBeUndefined();
+  expect(style.layers.some((l) => l.id === "places-towns")).toBe(false);
+  mockGlyphs = () => Promise.resolve("file:///g/{fontstack}/{range}.pbf");
 });
 
 test("camera is limited to the offline area", async () => {

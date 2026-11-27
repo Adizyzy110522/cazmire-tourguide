@@ -28,6 +28,7 @@ jest.mock("react-native-safe-area-context", () =>
 );
 jest.mock("../../map/tiles", () => ({ getOfflineTilesUrl: () => Promise.resolve("pmtiles://t") }));
 jest.mock("../../map/preload", () => ({ configureMapCache: jest.fn() }));
+jest.mock("../../map/glyphs", () => ({ getGlyphsUrl: () => Promise.resolve("file:///g/{fontstack}/{range}.pbf"), LABEL_FONT: "NotoSansMedium" }));
 jest.mock("../../map/useRoute", () => ({ useRoute: () => null }));
 jest.mock("expo-network", () => ({
   useNetworkState: () => ({ isConnected: true, isInternetReachable: true }),

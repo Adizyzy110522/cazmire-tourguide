@@ -3,6 +3,8 @@ import type {
   StyleSpecification,
 } from "@maplibre/maplibre-react-native";
 import { palette, type Theme } from "../theme/brand";
+import { REGION_BOUNDS } from "./bounds";
+import { LABEL_FONT } from "./glyphs";
 
 export const ESRI_TILE_URL =
   "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
@@ -18,16 +20,33 @@ type LineWidth = NonNullable<
   Extract<LayerSpecification, { type: "line" }>["paint"]
 >["line-width"];
 
-// Protomaps basemap layers: earth, water, landuse, buildings, roads, ...
-// No symbol (text) layers: labels need glyph files, which aren't available
-// offline. The place name is shown on its pin and in the card instead.
+// The world with a hole at the Region 8 box, plus the box outline: drawn in
+// the background colour (outline blurred) so the map fades out at the edge
+// of the offline area instead of being cut off.
+function edgeMask() {
+  const [w, s, e, n] = REGION_BOUNDS;
+  const box = [[w, s], [w, n], [e, n], [e, s], [w, s]];
+  const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+  return {
+    type: "FeatureCollection" as const,
+    features: [
+      { type: "Feature" as const, properties: {}, geometry: { type: "Polygon" as const, coordinates: [world, box] } },
+      { type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: box } },
+    ],
+  };
+}
+
+// Protomaps basemap layers: earth, water, landuse, buildings, roads, places.
+// Town and city names need the bundled label font (glyphsUrl); without it
+// the map is drawn without labels.
 export function buildMapStyle(opts: {
   theme: Theme;
   isDark: boolean;
   mode: MapMode;
   tilesUrl: string;
+  glyphsUrl?: string | null;
 }): StyleSpecification {
-  const { theme, isDark, mode, tilesUrl } = opts;
+  const { theme, isDark, mode, tilesUrl, glyphsUrl } = opts;
   const satellite = mode === "satellite";
 
   const c = {
@@ -108,10 +127,48 @@ export function buildMapStyle(opts: {
     },
   );
 
+  // Soft edge of the offline area, over the basemap and satellite imagery.
+  layers.push(
+    { id: "edge-mask", type: "fill", source: "edge", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": theme.background } },
+    {
+      id: "edge-feather",
+      type: "line",
+      source: "edge",
+      filter: ["==", ["geometry-type"], "LineString"],
+      paint: { "line-color": theme.background, "line-width": 28, "line-blur": 24 },
+    },
+  );
+
+  if (glyphsUrl) {
+    layers.push({
+      id: "places-towns",
+      type: "symbol",
+      ...v,
+      "source-layer": "places",
+      filter: ["all", ["==", ["get", "kind"], "locality"], ["in", ["get", "kind_detail"], ["literal", ["city", "town"]]]],
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": [LABEL_FONT],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 7, ["match", ["get", "kind_detail"], "city", 12, 10], 13, ["match", ["get", "kind_detail"], "city", 16, 14]],
+        "text-max-width": 8,
+        "text-padding": 4,
+        // bigger places win when labels collide
+        "symbol-sort-key": ["-", 0, ["coalesce", ["get", "population"], 0]],
+      },
+      paint: {
+        "text-color": satellite ? "#FFFFFF" : theme.text,
+        "text-halo-color": satellite ? "rgba(0,0,0,0.65)" : theme.background,
+        "text-halo-width": 1.5,
+      },
+    });
+  }
+
   return {
     version: 8,
+    ...(glyphsUrl ? { glyphs: glyphsUrl } : {}),
     sources: {
       osm: { type: "vector", url: tilesUrl, attribution: OSM_ATTRIBUTION },
+      edge: { type: "geojson", data: edgeMask() },
       ...(satellite
         ? {
             esri: {

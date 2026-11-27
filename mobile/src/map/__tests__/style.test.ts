@@ -30,10 +30,50 @@ test("offline vector source uses given url", () => {
   );
 });
 
-test("style has no text layers (no offline glyphs)", () => {
+test("without glyphs there are no text layers", () => {
   for (const mode of ["map", "satellite"] as const) {
     const s = buildMapStyle({ theme: lightTheme, isDark: false, mode, tilesUrl: "pmtiles://x" });
     expect(s.layers.some((l) => l.type === "symbol")).toBe(false);
+    expect(s.glyphs).toBeUndefined();
+  }
+});
+
+test("with glyphs, town and city names are labelled in both modes", () => {
+  for (const mode of ["map", "satellite"] as const) {
+    const s = buildMapStyle({
+      theme: lightTheme,
+      isDark: false,
+      mode,
+      tilesUrl: "pmtiles://x",
+      glyphsUrl: "file:///g/{fontstack}/{range}.pbf",
+    });
+    expect(s.glyphs).toBe("file:///g/{fontstack}/{range}.pbf");
+    const towns = s.layers.find((l) => l.id === "places-towns");
+    expect(towns).toMatchObject({ type: "symbol", source: "osm", "source-layer": "places" });
+    expect(JSON.stringify((towns as { filter: unknown }).filter)).toBe(
+      JSON.stringify(["all", ["==", ["get", "kind"], "locality"], ["in", ["get", "kind_detail"], ["literal", ["city", "town"]]]]),
+    );
+    expect((towns as { layout: Record<string, unknown> }).layout["text-font"]).toEqual(["NotoSansMedium"]);
+    expect(s.layers.at(-1)?.id).toBe("places-towns"); // labels on top of the soft edge
+  }
+});
+
+test("a soft edge hides everything outside Region 8, over the satellite imagery too", () => {
+  for (const mode of ["map", "satellite"] as const) {
+    const s = buildMapStyle({ theme: lightTheme, isDark: false, mode, tilesUrl: "pmtiles://x" });
+    const ids = s.layers.map((l) => l.id);
+    const mask = s.layers.find((l) => l.id === "edge-mask");
+    const feather = s.layers.find((l) => l.id === "edge-feather");
+    expect(mask).toMatchObject({ type: "fill", source: "edge", paint: { "fill-color": lightTheme.background } });
+    expect(feather).toMatchObject({ type: "line", source: "edge", paint: { "line-color": lightTheme.background } });
+    expect((feather as unknown as { paint: Record<string, number> }).paint["line-blur"]).toBeGreaterThan(0);
+    // above the basemap, satellite and roads
+    for (const below of ["water", "roads-major", ...(mode === "satellite" ? ["satellite"] : [])])
+      expect(ids.indexOf("edge-mask")).toBeGreaterThan(ids.indexOf(below));
+    // the mask is the world with a hole exactly at the Region 8 box
+    const data = (s.sources.edge as { data: { features: { geometry: { type: string; coordinates: number[][][] } }[] } }).data;
+    const poly = data.features.find((f) => f.geometry.type === "Polygon")!.geometry.coordinates;
+    expect(poly[1]).toEqual([[124.0, 9.9], [124.0, 12.65], [126.1, 12.65], [126.1, 9.9], [124.0, 9.9]]);
   }
 });
 

@@ -24,6 +24,7 @@ import { useRoute } from "../map/useRoute";
 import type { Route } from "../map/route";
 import { buildMapStyle, ESRI_ATTRIBUTION, OSM_ATTRIBUTION, type MapMode } from "../map/style";
 import { getOfflineTilesUrl } from "../map/tiles";
+import { getGlyphsUrl } from "../map/glyphs";
 import { useUserLocation } from "../map/useUserLocation";
 import { gpsQuality, gpsStatus } from "../map/gps";
 import { MAX_ZOOM, MIN_ZOOM, OFFLINE_BOUNDS } from "../map/bounds";
@@ -89,6 +90,7 @@ export function PlaceMapModal({
 
   const [mode, setMode] = useState<MapMode>("map");
   const [tilesUrl, setTilesUrl] = useState<string | null>(null);
+  const [glyphsUrl, setGlyphsUrl] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // The native camera drops commands sent before the style has loaded.
   const [mapReady, setMapReady] = useState(false);
@@ -121,8 +123,13 @@ export function PlaceMapModal({
     activeSince.current = Date.now();
     configureMapCache();
     let live = true;
-    getOfflineTilesUrl()
-      .then((u) => live && setTilesUrl(u))
+    // Labels are optional: without the font the map is drawn unlabelled.
+    Promise.all([getOfflineTilesUrl(), getGlyphsUrl().catch(() => null)])
+      .then(([u, g]) => {
+        if (!live) return;
+        setGlyphsUrl(g);
+        setTilesUrl(u);
+      })
       .catch(() => live && setNotice("The offline map couldn't load"));
     return () => {
       live = false;
@@ -172,8 +179,8 @@ export function PlaceMapModal({
   }, [loc.status, mapReady]);
 
   const style = useMemo(
-    () => (tilesUrl ? buildMapStyle({ theme: t, isDark, mode: shownMode, tilesUrl }) : null),
-    [t, isDark, shownMode, tilesUrl],
+    () => (tilesUrl ? buildMapStyle({ theme: t, isDark, mode: shownMode, tilesUrl, glyphsUrl }) : null),
+    [t, isDark, shownMode, tilesUrl, glyphsUrl],
   );
 
   const route = useRoute(loc.position, target);

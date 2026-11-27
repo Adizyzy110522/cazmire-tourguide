@@ -4,6 +4,8 @@ jest.mock("@maplibre/maplibre-react-native", () => ({
   OfflineManager: { setMaximumAmbientCacheSize: (n: number) => mockSetCache(n) },
 }));
 jest.mock("../tiles", () => ({ getOfflineTilesUrl: () => mockTiles() }));
+const mockGlyphs = jest.fn(() => Promise.resolve("file:///g/{fontstack}/{range}.pbf"));
+jest.mock("../glyphs", () => ({ getGlyphsUrl: () => mockGlyphs() }));
 const mockLoadGraph = jest.fn();
 const mockSetGraph = jest.fn();
 jest.mock("../graph/load", () => ({ loadRoadGraph: () => mockLoadGraph() }));
@@ -17,6 +19,7 @@ test("preloadMapData starts loading the tiles and swallows errors", async () => 
   expect(() => preloadMapData()).not.toThrow();
   await Promise.resolve();
   expect(mockTiles).toHaveBeenCalledTimes(1);
+  expect(mockGlyphs).toHaveBeenCalledTimes(1); // the label font is warmed up too
 });
 
 test("configureMapCache sets a 100 MB cache once", () => {
