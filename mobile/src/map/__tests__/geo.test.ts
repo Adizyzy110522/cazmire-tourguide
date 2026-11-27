@@ -53,3 +53,12 @@ test("describeLeg under 30 m says You're here", () => {
     directionText: null,
   });
 });
+
+test("distanceToPolylineM: distance to the nearest segment", () => {
+  const { distanceToPolylineM } = require("../geo");
+  const line = [[124.8, 10.3], [124.81, 10.3], [124.81, 10.31]];
+  expect(distanceToPolylineM([124.805, 10.3], line)).toBeLessThan(0.01);
+  expect(distanceToPolylineM([124.805, 10.30045], line)).toBeCloseTo(50, -1); // 50 m north of the first leg
+  expect(distanceToPolylineM([124.8109, 10.305], line)).toBeCloseTo(98, -1); // ~98 m west of the second leg
+  expect(distanceToPolylineM([124.8, 10.3], [[124.8, 10.3]])).toBe(0); // single point
+});

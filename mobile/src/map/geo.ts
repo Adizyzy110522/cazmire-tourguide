@@ -63,3 +63,22 @@ export function describeLeg(
   const p = compassPoint(bearingDegrees(from, to));
   return { distanceText: formatDistance(d), directionText: `head ${p.name} ${p.arrow}` };
 }
+
+/** Metres from `p` to the nearest point of a polyline (flat-earth; fine at street scale). */
+export function distanceToPolylineM(p: LngLat, line: LngLat[]): number {
+  if (line.length === 0) return Infinity;
+  const kx = Math.cos((p[1] * Math.PI) / 180) * 111_320;
+  const ky = 110_540;
+  if (line.length === 1) return Math.hypot((line[0][0] - p[0]) * kx, (line[0][1] - p[1]) * ky);
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const ax = (line[i - 1][0] - p[0]) * kx;
+    const ay = (line[i - 1][1] - p[1]) * ky;
+    const vx = (line[i][0] - line[i - 1][0]) * kx;
+    const vy = (line[i][1] - line[i - 1][1]) * ky;
+    const vv = vx * vx + vy * vy;
+    const t = vv > 0 ? Math.min(1, Math.max(0, -(ax * vx + ay * vy) / vv)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * vx, ay + t * vy));
+  }
+  return best;
+}

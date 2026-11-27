@@ -13,19 +13,43 @@ test("null without a position", async () => {
   expect(result.current).toBeNull();
 });
 
-test("recomputes only after moving more than 25 m", async () => {
-  const { result, rerender } = await renderHook(({ from }: { from: LngLat }) => useRoute(from, to), {
+// The route runs east from start to `to` (straight line: no graph loaded).
+// ~0.00009° ≈ 10 m.
+const along100m: LngLat = [124.80091, 10.3]; // on the line, 100 m further
+const along250m: LngLat = [124.80228, 10.3];
+const off30m: LngLat = [124.8, 10.30027];
+const off60m: LngLat = [124.8, 10.30054];
+
+async function routed() {
+  const hook = await renderHook(({ from }: { from: LngLat }) => useRoute(from, to), {
     initialProps: { from: start },
   });
-  await waitFor(() => expect(result.current).not.toBeNull());
-  const first = result.current;
+  await waitFor(() => expect(hook.result.current).not.toBeNull());
+  return { ...hook, first: hook.result.current };
+}
 
-  await rerender({ from: moved10m });
+test("walking along the drawn route doesn't recompute it", async () => {
+  const { result, rerender, first } = await routed();
+  await rerender({ from: along100m });
+  await rerender({ from: off30m });
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 20)); // let any deferred recompute land
+  });
   expect(result.current).toBe(first);
+});
 
-  await rerender({ from: moved30m });
+test("leaving the route by more than 40 m recomputes it", async () => {
+  const { result, rerender, first } = await routed();
+  await rerender({ from: off60m });
   await waitFor(() => expect(result.current).not.toBe(first));
-  expect(result.current!.coordinates[0]).toEqual(moved30m);
+  expect(result.current!.coordinates[0]).toEqual(off60m);
+});
+
+test("recomputes after 200 m of progress so the distance stays current", async () => {
+  const { result, rerender, first } = await routed();
+  await rerender({ from: along250m });
+  await waitFor(() => expect(result.current).not.toBe(first));
+  expect(result.current!.distanceM).toBeLessThan(first!.distanceM);
 });
 
 test("recomputes when the road graph finishes loading", async () => {
