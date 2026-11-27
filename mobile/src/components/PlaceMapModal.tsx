@@ -46,14 +46,15 @@ function describeTrip(
   denied: boolean,
   position: LngLat | null,
   target: LngLat,
-  route: (Route & { byRoad: boolean }) | null,
+  route: (Route & { byRoad: boolean; fail?: "noRoad" | "noConnection" }) | null,
 ): string {
   if (denied) return "Turn on location to see how far you are";
   if (!position) return "Finding your location…";
   if (distanceMeters(position, target) < HERE_RADIUS_M) return "You're here";
   if (!route) return "Finding your location…";
   const dist = formatDistance(route.distanceM);
-  if (!route.byRoad) return `${dist} · No road nearby · straight line`;
+  if (!route.byRoad)
+    return `${dist} · ${route.fail === "noConnection" ? "No road connection" : "No road nearby"} · straight line`;
   const p = compassPoint(bearingDegrees(position, target));
   return `${dist} by road · ${p.name} ${p.arrow}`;
 }

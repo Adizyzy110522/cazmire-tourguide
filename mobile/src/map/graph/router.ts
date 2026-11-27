@@ -6,15 +6,17 @@ import { CLASS_SPEED_KMH, type RoadGraph } from "./format";
 // at the given points so the line touches both pins.
 
 export type RoadRoute = { coordinates: LngLat[]; distanceM: number };
+/** Why there's no road route: no road within reach, or no road links the two ends (islands). */
+export type RouteFail = { fail: "noRoad" | "noConnection" };
 
-const CELL = 0.005; // grid cell (~550 m), so a 3×3 search covers the 500 m snap radius
-const SNAP_MAX_M = 500;
+const CELL = 0.005; // grid cell (~550 m); snapping searches outward ring by ring
+const SNAP_MAX_M = 5000;
+const CELL_MIN_M = CELL * 111_320 * Math.cos(13 * (Math.PI / 180)); // narrowest cell in the region
 const MAX_SPEED_MS = Math.max(...CLASS_SPEED_KMH) / 3.6;
 const RAD = Math.PI / 180;
 
 type Snap = { edge: number; seg: number; point: LngLat; along: number };
 
-const cellKey = (cx: number, cy: number) => cx * 100_000 + cy;
 
 class MinHeap {
   private ids: number[] = [];
@@ -66,6 +68,8 @@ export function createRouter(g: RoadGraph) {
   const nEdges = g.edgeFrom.length;
   const pt = (k: number): LngLat => [g.geomLng[k], g.geomLat[k]];
   const speed = (e: number) => CLASS_SPEED_KMH[g.edgeCls[e]] / 3.6;
+  const edgeTime = new Float32Array(nEdges); // seconds to drive each edge
+  for (let e = 0; e < nEdges; e++) edgeTime[e] = g.edgeLen[e] / speed(e);
 
   // Adjacency (undirected; one-way is ignored by design).
   const deg = new Uint32Array(nNodes + 1);
@@ -81,24 +85,51 @@ export function createRouter(g: RoadGraph) {
     adj[fill[g.edgeTo[e]]++] = e;
   }
 
-  // Spatial grid of edges by the cells their segments cover.
-  const grid = new Map<number, number[]>();
-  for (let e = 0; e < nEdges; e++) {
-    const s = g.edgeGeomStart[e];
-    for (let k = s; k < s + g.edgeGeomLen[e] - 1; k++) {
-      const x0 = Math.floor(Math.min(g.geomLng[k], g.geomLng[k + 1]) / CELL);
-      const x1 = Math.floor(Math.max(g.geomLng[k], g.geomLng[k + 1]) / CELL);
-      const y0 = Math.floor(Math.min(g.geomLat[k], g.geomLat[k + 1]) / CELL);
-      const y1 = Math.floor(Math.max(g.geomLat[k], g.geomLat[k + 1]) / CELL);
-      for (let cx = x0; cx <= x1; cx++)
-        for (let cy = y0; cy <= y1; cy++) {
-          const key = cellKey(cx, cy);
-          const list = grid.get(key);
-          if (!list) grid.set(key, [e]);
-          else if (list[list.length - 1] !== e) list.push(e);
-        }
-    }
+  // Spatial grid (dense, CSR layout) of edges by the cells their segments
+  // cover. Built in two passes over typed arrays: fast even for the region.
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let k = 0; k < g.geomLng.length; k++) {
+    const x = Math.floor(g.geomLng[k] / CELL);
+    const y = Math.floor(g.geomLat[k] / CELL);
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
   }
+  const cols = Math.max(0, maxX - minX + 1);
+  const rows = Math.max(0, maxY - minY + 1);
+  const nCells = cols * rows;
+  const cellStart = new Uint32Array(nCells + 1);
+  const lastEdge = new Int32Array(nCells);
+  const eachCell = (visit: (cell: number, e: number) => void) => {
+    lastEdge.fill(-1);
+    for (let e = 0; e < nEdges; e++) {
+      const s = g.edgeGeomStart[e];
+      for (let k = s; k < s + g.edgeGeomLen[e] - 1; k++) {
+        const x0 = Math.floor(Math.min(g.geomLng[k], g.geomLng[k + 1]) / CELL) - minX;
+        const x1 = Math.floor(Math.max(g.geomLng[k], g.geomLng[k + 1]) / CELL) - minX;
+        const y0 = Math.floor(Math.min(g.geomLat[k], g.geomLat[k + 1]) / CELL) - minY;
+        const y1 = Math.floor(Math.max(g.geomLat[k], g.geomLat[k + 1]) / CELL) - minY;
+        for (let cx = x0; cx <= x1; cx++)
+          for (let cy = y0; cy <= y1; cy++) {
+            const cell = cy * cols + cx;
+            if (lastEdge[cell] === e) continue; // each edge once per cell
+            lastEdge[cell] = e;
+            visit(cell, e);
+          }
+      }
+    }
+  };
+  eachCell((cell) => cellStart[cell + 1]++);
+  for (let i = 0; i < nCells; i++) cellStart[i + 1] += cellStart[i];
+  const cellEdges = new Uint32Array(cellStart[nCells]);
+  const cursor = cellStart.slice(0, nCells);
+  eachCell((cell, e) => {
+    cellEdges[cursor[cell]++] = e;
+  });
 
   /** Nearest point on any road within SNAP_MAX_M, with its distance along the edge. */
   function snap(p: LngLat): Snap | null {
@@ -107,9 +138,19 @@ export function createRouter(g: RoadGraph) {
     const cx = Math.floor(p[0] / CELL);
     const cy = Math.floor(p[1] / CELL);
     let best: { e: number; k: number; t: number; d: number } | null = null;
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dy = -1; dy <= 1; dy++) {
-        for (const e of grid.get(cellKey(cx + dx, cy + dy)) ?? []) {
+    const maxRing = Math.ceil(SNAP_MAX_M / CELL_MIN_M) + 1;
+    for (let ring = 0; ring <= maxRing; ring++) {
+      // every cell in this ring is at least (ring - 1) cells away from the point
+      if (best && best.d <= (ring - 1) * CELL_MIN_M) break;
+      for (let dx = -ring; dx <= ring; dx++)
+      for (let dy = -ring; dy <= ring; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+        const gx = cx + dx - minX;
+        const gy = cy + dy - minY;
+        if (gx < 0 || gy < 0 || gx >= cols || gy >= rows) continue;
+        const cell = gy * cols + gx;
+        for (let ci = cellStart[cell]; ci < cellStart[cell + 1]; ci++) {
+          const e = cellEdges[ci];
           const s = g.edgeGeomStart[e];
           for (let k = s; k < s + g.edgeGeomLen[e] - 1; k++) {
             const ax = (g.geomLng[k] - p[0]) * kx;
@@ -123,6 +164,7 @@ export function createRouter(g: RoadGraph) {
           }
         }
       }
+    }
     if (!best || best.d > SNAP_MAX_M) return null;
     const { e, k, t } = best;
     const point: LngLat = [
@@ -169,10 +211,16 @@ export function createRouter(g: RoadGraph) {
     return { coordinates, distanceM: polylineLength(coordinates) };
   }
 
-  function route(from: LngLat, to: LngLat): RoadRoute | null {
+  // Search state, reused across routes (the region graph has ~110k nodes).
+  const gCost = new Float64Array(nNodes);
+  const prevEdge = new Int32Array(nNodes);
+  const startSide = new Int8Array(nNodes); // which end of the start edge we left by
+  const closed = new Uint8Array(nNodes);
+
+  function route(from: LngLat, to: LngLat): RoadRoute | RouteFail {
     const s = snap(from);
     const t = snap(to);
-    if (!s || !t) return null;
+    if (!s || !t) return { fail: "noRoad" };
 
     const sLen = g.edgeLen[s.edge];
     const tLen = g.edgeLen[t.edge];
@@ -192,12 +240,17 @@ export function createRouter(g: RoadGraph) {
     }
 
     // Option 2: A* between the snapped edges' end nodes.
-    const gCost = new Float64Array(nNodes).fill(Infinity);
-    const prevEdge = new Int32Array(nNodes).fill(-1);
-    const startSide = new Int8Array(nNodes).fill(-1); // which end of the start edge we left by
-    const closed = new Uint8Array(nNodes);
+    gCost.fill(Infinity);
+    prevEdge.fill(-1);
+    startSide.fill(-1);
+    closed.fill(0);
     const heap = new MinHeap();
-    const h = (n: number) => distanceMeters([g.nodeLng[n], g.nodeLat[n]], t.point) / MAX_SPEED_MS;
+    // Straight-line time at top speed (flat-earth distance: fast, and within
+    // ~0.1% of great-circle at this scale, so the estimate stays admissible).
+    const kx = Math.cos(t.point[1] * RAD) * 111_320 * 0.999;
+    const ky = 110_540 * 0.999;
+    const h = (n: number) =>
+      Math.hypot((g.nodeLng[n] - t.point[0]) * kx, (g.nodeLat[n] - t.point[1]) * ky) / MAX_SPEED_MS;
 
     const seed = (n: number, c: number, side: number) => {
       if (c < gCost[n]) {
@@ -230,7 +283,7 @@ export function createRouter(g: RoadGraph) {
         const e = adj[i];
         const m = g.edgeFrom[e] === n ? g.edgeTo[e] : g.edgeFrom[e];
         if (closed[m]) continue;
-        const c = gCost[n] + g.edgeLen[e] / speed(e);
+        const c = gCost[n] + edgeTime[e];
         if (c < gCost[m]) {
           gCost[m] = c;
           prevEdge[m] = e;
@@ -241,7 +294,7 @@ export function createRouter(g: RoadGraph) {
     }
 
     if (bestDirect) return finish(bestDirect);
-    if (endNode < 0) return null;
+    if (endNode < 0) return { fail: "noConnection" };
 
     // Rebuild: snapped start → start node → edges → end node → snapped end.
     const chain: number[] = [];

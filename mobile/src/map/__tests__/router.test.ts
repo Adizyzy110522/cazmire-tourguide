@@ -1,5 +1,5 @@
 import { buildGraph, type Way } from "../graph/format";
-import { createRouter } from "../graph/router";
+import { createRouter, type RoadRoute } from "../graph/router";
 import { getRoute, setRoadGraph } from "../route";
 import type { LngLat } from "../geo";
 
@@ -19,38 +19,49 @@ const square: Way[] = [
 afterEach(() => setRoadGraph(null));
 
 test("router picks the faster road over the shorter footpath", () => {
-  const r = createRouter(buildGraph(square)).route([124.8, 10.3001], [124.81, 10.3001]);
-  expect(r).not.toBeNull();
+  const r = createRouter(buildGraph(square)).route([124.8, 10.3001], [124.81, 10.3001]) as RoadRoute;
+  expect("fail" in r).toBe(false);
   // goes up through D and C (lat 10.31), not straight along lat 10.30
-  expect(r!.coordinates.some(([, lat]) => Math.abs(lat - 10.31) < 1e-9)).toBe(true);
-  expect(r!.distanceM).toBeGreaterThan(3000);
+  expect(r.coordinates.some(([, lat]) => Math.abs(lat - 10.31) < 1e-9)).toBe(true);
+  expect(r.distanceM).toBeGreaterThan(3000);
 });
 
 test("router uses the footpath when it is the only sensible way", () => {
   // both ends sit mid-way along A–B: walking 200 m beats driving 3 km
-  const r = createRouter(buildGraph(square)).route([124.804, 10.3001], [124.806, 10.3001]);
-  expect(r).not.toBeNull();
-  expect(r!.distanceM).toBeLessThan(400);
+  const r = createRouter(buildGraph(square)).route([124.804, 10.3001], [124.806, 10.3001]) as RoadRoute;
+  expect("fail" in r).toBe(false);
+  expect(r.distanceM).toBeLessThan(400);
 });
 
 test("route touches both pins", () => {
   const from: LngLat = [124.8002, 10.3004];
   const to: LngLat = [124.8098, 10.3003];
-  const r = createRouter(buildGraph(square)).route(from, to);
-  expect(r!.coordinates[0]).toEqual(from);
-  expect(r!.coordinates.at(-1)).toEqual(to);
+  const r = createRouter(buildGraph(square)).route(from, to) as RoadRoute;
+  expect(r.coordinates[0]).toEqual(from);
+  expect(r.coordinates.at(-1)).toEqual(to);
 });
 
-test("far from any road the router gives up", () => {
-  const r = createRouter(buildGraph(square)).route([124.8, 10.28], B); // ~2.2 km south
-  expect(r).toBeNull();
+test("a point 2 km from the nearest road still snaps to it", () => {
+  const from: LngLat = [124.8, 10.28]; // ~2.2 km south of A
+  const r = createRouter(buildGraph(square)).route(from, B);
+  expect("fail" in r).toBe(false);
+  if ("fail" in r) return;
+  expect(r.coordinates[0]).toEqual(from); // connector from the true point...
+  expect(r.coordinates[1]).toEqual(A); // ...to the snapped point on the road
+  expect(r.coordinates.at(-1)).toEqual(B);
 });
 
-test("getRoute falls back to a straight line when far from road", () => {
+test("more than 5 km from any road the router gives up: noRoad", () => {
+  const r = createRouter(buildGraph(square)).route([124.8, 10.24], B); // ~6.6 km south
+  expect(r).toEqual({ fail: "noRoad" });
+});
+
+test("getRoute falls back to a straight line when far from road, saying why", () => {
   setRoadGraph(buildGraph(square));
-  const r = getRoute([124.8, 10.28], B);
+  const r = getRoute([124.8, 10.24], B);
   expect(r.byRoad).toBe(false);
-  expect(r.coordinates).toEqual([[124.8, 10.28], B]);
+  expect(r.fail).toBe("noRoad");
+  expect(r.coordinates).toEqual([[124.8, 10.24], B]);
 });
 
 test("getRoute without a graph is a straight line", () => {
@@ -66,16 +77,18 @@ test("getRoute uses the road graph when loaded", () => {
   expect(r.coordinates.length).toBeGreaterThan(2);
 });
 
-test("ends in disconnected road pieces return no route", () => {
+test("ends on road networks with no connection: noConnection", () => {
   const g = buildGraph([
     ...square,
-    { cls: 2, nodeIds: [90, 91], coords: [[124.83, 10.3], [124.831, 10.3]] },
+    { cls: 2, nodeIds: [90, 91], coords: [[124.83, 10.3], [124.831, 10.3]] }, // an island's road
   ]);
-  expect(createRouter(g).route([124.8, 10.3001], [124.8305, 10.3001])).toBeNull();
+  expect(createRouter(g).route([124.8, 10.3001], [124.8305, 10.3001])).toEqual({ fail: "noConnection" });
+  setRoadGraph(g);
+  expect(getRoute([124.8, 10.3001], [124.8305, 10.3001]).fail).toBe("noConnection");
 });
 
 test("same edge, walking backwards along it", () => {
-  const r = createRouter(buildGraph(square)).route([124.806, 10.3001], [124.804, 10.3001]);
-  expect(r!.distanceM).toBeLessThan(400);
-  expect(r!.coordinates[0]).toEqual([124.806, 10.3001]);
+  const r = createRouter(buildGraph(square)).route([124.806, 10.3001], [124.804, 10.3001]) as RoadRoute;
+  expect(r.distanceM).toBeLessThan(400);
+  expect(r.coordinates[0]).toEqual([124.806, 10.3001]);
 });

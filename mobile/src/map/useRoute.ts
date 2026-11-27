@@ -4,7 +4,7 @@ import { getRoute, onRoadGraphChange, type Route } from "./route";
 
 const RECOMPUTE_AFTER_M = 25;
 
-type R = Route & { byRoad: boolean };
+type R = ReturnType<typeof getRoute>;
 
 /**
  * Route from the user to the place. Recomputed only after the user moves

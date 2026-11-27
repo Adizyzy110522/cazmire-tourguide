@@ -1,6 +1,6 @@
 import { distanceMeters, type LngLat } from "./geo";
 import type { RoadGraph } from "./graph/format";
-import { createRouter } from "./graph/router";
+import { createRouter, type RouteFail } from "./graph/router";
 
 export type Route = {
   coordinates: LngLat[];
@@ -24,11 +24,15 @@ export function onRoadGraphChange(listener: () => void): () => void {
 
 /**
  * The line drawn between the user and the place: the best road route when
- * the offline road graph is loaded and both ends are near a road, otherwise
- * a straight line (`byRoad: false`).
+ * the offline road graph is loaded and both ends are within 5 km of a road,
+ * otherwise a straight line (`byRoad: false`, with `fail` saying why).
  */
-export function getRoute(from: LngLat, to: LngLat): Route & { byRoad: boolean } {
+export function getRoute(
+  from: LngLat,
+  to: LngLat,
+): Route & { byRoad: boolean; fail?: RouteFail["fail"] } {
   const r = router?.route(from, to);
-  if (r) return { ...r, byRoad: true };
-  return { coordinates: [from, to], distanceM: distanceMeters(from, to), byRoad: false };
+  if (r && !("fail" in r)) return { ...r, byRoad: true };
+  const straight = { coordinates: [from, to], distanceM: distanceMeters(from, to), byRoad: false };
+  return r ? { ...straight, fail: r.fail } : straight;
 }
