@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Animated, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Camera, Map } from "@maplibre/maplibre-react-native";
@@ -7,15 +7,19 @@ import { buildNegativeStyle } from "../../map/style";
 import type { LngLat } from "../../map/geo";
 
 const BAND = 280;
+const LEAD_BAND = 180;
+// The leading wipe (uncovering the negative map) runs ahead and finishes at
+// 60% of the sweep; the main band (uncovering the real map) follows it.
+const LEAD_DONE_AT = 0.6;
 const AnimatedGradient = Animated.createAnimatedComponent(LinearGradient);
 
 export type NegativeMap = { tilesUrl: string; isDark: boolean; center: LngLat };
 
 /**
- * The opening scan: everything below the scan line is a *negative* copy of
- * the map (own non-interactive map instance, inverted brand colours); above
- * it the real map shows through, so the map looks drawn top to bottom as the
- * wide carmine band glides down. Tap anywhere to skip.
+ * The opening scan, two wipes top to bottom: a leading soft gradient draws in
+ * a *negative* copy of the map (own non-interactive map instance, inverted
+ * brand colours) over the blank screen, and the wide carmine band behind it
+ * reveals the real map over the negative. Tap anywhere to skip.
  *
  * The negative map sits in a box whose top edge follows the line (inner view
  * moved back up so the map itself stays put). It renders into a TextureView,
@@ -37,8 +41,15 @@ export function IntroScan({
   const t = useTheme();
   const { height } = useWindowDimensions();
   const [negDrawn, setNegDrawn] = useState(false);
+  const [coverGone, setCoverGone] = useState(false);
+  const coverOpacity = useRef(new Animated.Value(1)).current;
 
   const lineY = progress.interpolate({ inputRange: [0, 1], outputRange: [0, height + BAND / 2] });
+  const leadY = progress.interpolate({
+    inputRange: [0, LEAD_DONE_AT],
+    outputRange: [0, height + LEAD_BAND / 2],
+    extrapolate: "clamp",
+  });
   const back = useMemo(() => Animated.multiply(lineY, -1), [lineY]);
   const style = useMemo(
     () => (negative ? buildNegativeStyle({ tilesUrl: negative.tilesUrl, isDark: negative.isDark }) : null),
@@ -70,16 +81,53 @@ export function IntroScan({
               onDidFinishRenderingMapFully={() => {
                 setNegDrawn(true);
                 onNegativeDrawn?.();
+                // if it arrives mid-sweep, fade it in rather than pop
+                Animated.timing(coverOpacity, { toValue: 0, duration: 300, useNativeDriver: true }).start(
+                  ({ finished }) => finished && setCoverGone(true),
+                );
               }}
             >
               <Camera initialViewState={{ center: negative.center, zoom: 15 }} />
             </Map>
           )}
-          {!(negative && negDrawn) && (
-            <View testID="intro-cover" style={[StyleSheet.absoluteFill, { backgroundColor: t.background }]} />
+          {!(negative && negDrawn && coverGone) && (
+            <Animated.View
+              testID="intro-cover"
+              style={[StyleSheet.absoluteFill, { backgroundColor: t.background, opacity: negDrawn ? coverOpacity : 1 }]}
+            />
           )}
         </Animated.View>
       </Animated.View>
+
+      {/* below the leading wipe: still blank */}
+      <Animated.View
+        testID="intro-lead-cover"
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: 0,
+          height: height + LEAD_BAND,
+          backgroundColor: t.background,
+          transform: [{ translateY: leadY }],
+        }}
+      />
+      {/* the leading wipe's soft gradient edge */}
+      <AnimatedGradient
+        testID="intro-lead-band"
+        pointerEvents="none"
+        colors={["transparent", palette.carmine + "26", palette.carmineLight + "80", palette.carmine + "26", "transparent"]}
+        locations={[0, 0.3, 0.5, 0.7, 1]}
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: -LEAD_BAND / 2,
+          height: LEAD_BAND,
+          transform: [{ translateY: leadY }],
+        }}
+      />
 
       {/* the scan band, centred on the line: soft edges, white-hot core */}
       <AnimatedGradient

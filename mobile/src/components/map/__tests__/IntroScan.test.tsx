@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react-native";
+import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { Animated, StyleSheet } from "react-native";
 import { IntroScan } from "../IntroScan";
 
@@ -37,11 +37,39 @@ test("below the line: a negative copy of the map, non-interactive, in a clippabl
   expect(screen.getByTestId("intro-negative").props.pointerEvents).toBe("none");
 });
 
-test("a cover hides the negative map until it has drawn, then lifts", async () => {
+test("a cover hides the negative map until it has drawn, then fades away (no blink)", async () => {
   await render(<IntroScan progress={new Animated.Value(0)} onSkip={() => {}} negative={negative} />);
   expect(screen.getByTestId("intro-cover")).toBeTruthy();
   await act(async () => mockNegProps.onDidFinishRenderingMapFully());
-  expect(screen.queryByTestId("intro-cover")).toBeNull();
+  expect(screen.getByTestId("intro-cover")).toBeTruthy(); // still there, fading
+  await waitFor(() => expect(screen.queryByTestId("intro-cover")).toBeNull());
+});
+
+const translateY = (id: string) => {
+  const t = StyleSheet.flatten(screen.getByTestId(id).props.style).transform as { translateY: number }[];
+  return t[0].translateY;
+};
+
+test("before the sweep, the negative map is fully covered (it never shows all at once)", async () => {
+  await render(<IntroScan progress={new Animated.Value(0)} onSkip={() => {}} negative={negative} />);
+  await act(async () => mockNegProps.onDidFinishRenderingMapFully());
+  expect(translateY("intro-lead-cover")).toBe(0); // the lead cover starts at the top: whole screen covered
+});
+
+test("the negative map is wiped in top to bottom by a leading gradient, ahead of the main band", async () => {
+  await render(<IntroScan progress={new Animated.Value(0.3)} onSkip={() => {}} negative={negative} />);
+  const lead = translateY("intro-lead-cover");
+  const main = translateY("intro-negative");
+  expect(lead).toBeGreaterThan(main + 100); // a visible stretch of negative map between the two wipes
+  expect(translateY("intro-lead-band")).toBe(lead); // the leading gradient rides on its edge
+  expect(screen.getByTestId("intro-lead-band").props.colors.length).toBeGreaterThanOrEqual(5);
+});
+
+test("the leading wipe finishes first, so the negative map fills the screen before the main band ends", async () => {
+  const { height } = require("react-native").Dimensions.get("window");
+  await render(<IntroScan progress={new Animated.Value(0.7)} onSkip={() => {}} negative={negative} />);
+  expect(translateY("intro-lead-cover")).toBeGreaterThanOrEqual(height);
+  expect(translateY("intro-negative")).toBeLessThan(height);
 });
 
 test("without the negative map (not loaded yet), the cover alone sweeps", async () => {
